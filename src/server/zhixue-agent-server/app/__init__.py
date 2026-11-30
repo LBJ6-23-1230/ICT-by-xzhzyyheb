@@ -191,6 +191,8 @@ def create_app(repository_path: str | Path | None = None) -> Flask:
     # /api/v2/agent/*：AgentArts 主链路（云端智能体 + SSE）。与 /api/agent/chat 并存：
     # 后者是本地降级通道，前者才是比赛要展示的平台链路。
     app.register_blueprint(agentarts_api)
+    from app.api.workbench import workbench_api
+    app.register_blueprint(workbench_api)
     app.register_blueprint(profile_api)
     app.register_blueprint(plans_api)
     app.register_blueprint(partner_match_api)
@@ -299,6 +301,9 @@ def create_app(repository_path: str | Path | None = None) -> Flask:
 
     @app.get("/")
     def service_index():
+        if request.accept_mimetypes.best == "text/html":
+            from flask import redirect
+            return redirect("/demo")
         """根路径自描述，方便评委直接打开浏览器确认服务确实在跑。"""
         from app.agent import chat_llm
         from app.agentarts import AgentArtsConfig

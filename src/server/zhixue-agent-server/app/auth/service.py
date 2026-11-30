@@ -292,6 +292,7 @@ def _public_user(user: dict[str, Any]) -> dict[str, Any]:
     return {
         "userId": user.get("userId"),
         "nickname": user.get("nickname", ""),
+        **({"loginName": user["loginName"]} if user.get("loginName") else {}),
         "avatar": user.get("avatar", ""),
         "grade": user.get("grade", ""),
         "authProvider": user.get("authProvider", "guest"),

@@ -51,6 +51,9 @@ def record(repository, user_id: str, item: dict) -> dict:
         "addedAt": existing.get("addedAt") or _now(),
         "lastWrongAt": _now(),
     }
+    course = item.get("courseName") or existing.get("courseName")
+    if isinstance(course, str) and course.strip():
+        record_row.update(courseName=course.strip()[:60], courseConfirmed=True)
     repository.save("wrong_book", key, record_row)
     return record_row
 

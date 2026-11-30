@@ -199,7 +199,13 @@ def _history_path() -> Path:
 
 
 def llm_ready() -> bool:
-    return bool(os.getenv("DASHSCOPE_API_KEY", "").strip())
+    from app.services.llm_runtime import configuration
+    return bool(configuration()[0])
+
+
+def vision_ready() -> bool:
+    from app.services.llm_runtime import vision_configuration
+    return bool(vision_configuration()[0])
 
 
 def llm_model() -> str:
@@ -335,8 +341,11 @@ def _call_llm_with_image(system_prompt: str, user_prompt: str, image_base64: str
     from app.services.vision_diagnosis import normalize
     import hashlib
 
+    vision_key, vision_base = llm_runtime.vision_configuration()
+
     def invoke():
-        response = llm_runtime.request("vision", kwargs, budget=vision_timeout_seconds())
+        response = llm_runtime.request("vision", kwargs, budget=vision_timeout_seconds(),
+                                       api_key=vision_key, base_url=vision_base)
         if getattr(response.choices[0], "finish_reason", None) == "length":
             raise ValueError("vision_output_truncated")
         return response.choices[0].message.content or ""
@@ -352,7 +361,7 @@ def _call_llm_with_image(system_prompt: str, user_prompt: str, image_base64: str
     # new instruction, model, key or thinking mode cannot reuse an old answer.
     if not cache_scope:
         return invoke()
-    key = hashlib.sha256(json.dumps([cache_scope, llm_runtime.fingerprint(), kwargs],
+    key = hashlib.sha256(json.dumps([cache_scope, llm_runtime.fingerprint(vision_key, vision_base), kwargs],
                                    ensure_ascii=False, sort_keys=True).encode()).hexdigest()
     return vision_cache.resolve(key, invoke, cacheable, vision_timeout_seconds())
 

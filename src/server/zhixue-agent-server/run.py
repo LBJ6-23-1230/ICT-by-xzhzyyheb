@@ -14,7 +14,7 @@
 
 环境变量（可写在同目录 `.env`，参考 `.env.example`）::
 
-    DASHSCOPE_API_KEY   DashScope Key；不配置则聊天层降级为确定性规则（不会伪装成 LLM 输出）
+    LLM_API_KEY         OpenAI 兼容文本服务的 Key；百炼也可使用 DASHSCOPE_API_KEY
     LLM_BASE_URL        默认 https://dashscope.aliyuncs.com/compatible-mode/v1
     LLM_MODEL           默认 qwen3.8-flash（识图默认 qwen3-vl-plus）
 	LLM_TIMEOUT_SECONDS LLM 请求超时秒数，默认 30
@@ -42,6 +42,7 @@ def _load_env_file(path: str) -> None:
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 _load_env_file(os.path.join(_HERE, ".env"))
+os.environ.setdefault("DEMO_ENABLED", "0")
 
 from app import CONTRACT_VERSION, create_app  # noqa: E402  (必须在 .env 载入之后)
 
@@ -49,13 +50,15 @@ _CONTRACT_HINT = "api-contract-v0.3"
 
 
 def _banner(app) -> None:
-	key_ready = bool(os.getenv("DASHSCOPE_API_KEY", "").strip())
+	from app.services.llm_runtime import configuration, vision_configuration
+	key_ready = bool(configuration()[0])
+	vision_ready = bool(vision_configuration()[0])
 	port = int(os.getenv("PORT", "5000"))
 	from app.agentarts import AgentArtsConfig
 
 	agentarts = AgentArtsConfig.from_env()
 	print("=" * 72)
-	print("  知学 Mate · 统一后端（B1 + B2 已合并为单一真源）")
+	print("  知序方舟 · 学习工作台后端")
 	print("=" * 72)
 	print(f"  契约版本   : {CONTRACT_VERSION}")
 	print(f"  监听地址   : http://0.0.0.0:{port}")
@@ -68,21 +71,16 @@ def _banner(app) -> None:
 		print(f"              未就绪：{agentarts.blocking_reason()}")
 	else:
 		print(f"              未启用：{agentarts.blocking_reason()}")
-	llm_line = ("已配置 DASHSCOPE_API_KEY，走真实大模型" if key_ready
-				else "未配置 Key —— 聊天层降级为确定性规则（不伪装成 LLM 输出）")
-	print(f"  LLM        : {llm_line}")
+	print(f"  文本模型   : {'凭据已配置，待调用验证' if key_ready else '缺少凭据，本地问答使用规则'}")
+	print(f"  视觉模型   : {'凭据已配置，待调用验证' if vision_ready else '缺少凭据，题图识别暂不可用'}")
 	print(f"  API Key 头 : X-API-Contract-Version: {_CONTRACT_HINT}")
 	print("-" * 72)
-	print("  前端 baseUrl 提示：")
-	print("    · HarmonyOS 模拟器 / Android 模拟器 -> http://10.0.2.2:5000")
-	print("    · HarmonyOS 真机（同一 WiFi）        -> http://<开发机局域网IP>:5000")
-	print("    · 桌面预览 / 本机浏览器              -> http://127.0.0.1:5000")
-	print("    可在 App 的「接口环境」页里直接修改并持久化。")
+	print(f"  网页入口   : http://127.0.0.1:{port}/")
 	print("=" * 72)
 
 
 if __name__ == "__main__":
-	parser = argparse.ArgumentParser(description="知学 Mate 统一后端")
+	parser = argparse.ArgumentParser(description="知序方舟学习工作台后端")
 	parser.add_argument("--check", action="store_true", help="只做配置自检，不启动服务")
 	parser.add_argument("--port", type=int, default=int(os.getenv("PORT", "5000")))
 	parser.add_argument("--quiet", action="store_true",

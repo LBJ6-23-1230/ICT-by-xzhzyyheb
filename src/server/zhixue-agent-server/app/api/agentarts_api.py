@@ -40,7 +40,7 @@ from app.api.identity import can_read_user, current_user_id, resolve_user_id
 
 agentarts_api = Blueprint("agentarts", __name__)
 
-#: 单文件 Demo 页面（web/index.html）。不引入构建链，网关直接托管。
+#: Demo 页面和静态资源。不引入构建链，网关直接托管。
 DEMO_DIR = Path(__file__).resolve().parents[2] / "web"
 
 _repository = None
@@ -337,6 +337,7 @@ def profile_evidence():
             _repository, str(row.get("knowledgePointId") or ""),
             str(row.get("knowledgePointName") or row.get("knowledgePointId") or "")),
         "masteryScore": row.get("masteryScore"),
+        "sourceCourse": row.get("sourceCourse"),
         # source=declared 表示用户自己勾选的、还没测过；assessment/wrong_book 才是真实行为
         "source": row.get("source") or "unknown",
         "assessed": bool(row.get("assessed")),
@@ -432,10 +433,13 @@ def catalog_list():
     from app.services import catalog, knowledge_registry
     _ensure_registry_bootstrapped(knowledge_registry)
     course = str(request.args.get("course") or "").strip()
+    from app.settings import demo_enabled
+    points = catalog.list_points(_repository, user_id, course)
+    if not demo_enabled():
+        points = [point for point in points if point["inScope"]]
     return jsonify({"courses": catalog.list_courses(_repository, user_id),
-                    "points": catalog.list_points(_repository, user_id, course),
-                    # 未归类条目：题库初始化时没有 course，提示用户归入某门课
-                    "unassigned": catalog.unassigned_points(_repository)})
+                    "points": points,
+                    "unassigned": catalog.unassigned_points(_repository) if demo_enabled() else []})
 
 
 @agentarts_api.post("/api/v2/agent/courses")
@@ -447,7 +451,7 @@ def course_save():
         saved = catalog.save_course(_repository, user_id,
                                     body.get("courseName"),
                                     body.get("examDate") or "",
-                                    old_name=str(body.get("oldName") or ""))
+                                    old_name=str(body.get("oldName") or ""), priority=body.get("priority"))
     except ValueError as error:
         return _error(400, "VALIDATION_ERROR", str(error))
     return jsonify({"ok": True, "course": saved,
@@ -605,6 +609,7 @@ def wrongbook_add():
         "knowledgePointId": body.get("knowledgePointId"),
         "knowledgePointName": body.get("knowledgePointName"),
         "answer": body.get("answer"),
+        "options": [str(value)[:500] for value in body["options"][:10]] if isinstance(body.get("options"), list) else [],
         "correctAnswer": body.get("correctAnswer"),
         "reason": body.get("reason"),
         "sources": body.get("sources") or [],
@@ -823,6 +828,7 @@ def _grade_pipeline(graded: dict, mcp_client, user_id: str):
             "stem": row.get("stem") or "",
             "knowledgePointId": row.get("knowledgePointId"),
             "answer": row.get("answer"),
+            "options": row.get("options") or [],
             "correctAnswer": row.get("correctAnswer"),
             "reason": row.get("explanation"),
             "sources": row.get("sources") or [],
@@ -918,7 +924,7 @@ def _grade_pipeline(graded: dict, mcp_client, user_id: str):
 # ------------------------------------------------------------------ 状态
 @agentarts_api.get("/demo")
 def demo_page():
-    """可视化 Demo 页面（单文件，无构建链）。
+    """可视化 Demo 页面（无构建链）。
 
     放在网关而不是单独部署前端：演示时只暴露一个端口，少一个会挂的组件。
     """

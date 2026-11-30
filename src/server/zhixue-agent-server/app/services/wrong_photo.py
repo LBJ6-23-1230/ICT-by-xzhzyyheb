@@ -39,6 +39,7 @@ USER_PROMPT = """请识别这张图片里的题目，输出如下 JSON：
   "knowledgePointGuess": "最可能考查的知识点（一个词或短语；不确定就留空）",
   "errorTypeGuess": "若图片上有批改痕迹（叉、圈、红字），推断错因；没有就留空",
   "handwriting": "是否有手写作答/批注（true/false）",
+  "studentAnswer": "按原样转写明确可见的学生作答，缺失或不确定则留空",
   "confidence": 0 到 1 之间的小数
 }
 
@@ -117,6 +118,7 @@ def analyze(image_base64: str, hint: str = "") -> dict:
             "knowledgePointGuess": str(parsed.get("knowledgePointGuess") or "").strip(),
             "errorTypeGuess": str(parsed.get("errorTypeGuess") or "").strip(),
             "handwriting": bool(parsed.get("handwriting")),
+            "studentAnswer": str(parsed.get("studentAnswer") or "").strip()[:500],
             "confidence": round(confidence, 2),
             # 给上层直接拼 query 用：省得前端自己拼
             "suggestedQuery": (stem + ("（选项：" + " / ".join(options) + "）" if options else ""))

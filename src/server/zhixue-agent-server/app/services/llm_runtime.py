@@ -26,10 +26,16 @@ def seconds(name, default, maximum=120):
 
 
 def configuration(api_key=None, base_url=None):
-    return ((api_key if api_key is not None else os.getenv("DASHSCOPE_API_KEY", "")).strip(),
+    return ((api_key if api_key is not None else (os.getenv("LLM_API_KEY") or os.getenv("DASHSCOPE_API_KEY", ""))).strip(),
             (base_url or os.getenv("LLM_BASE_URL") or
              "https://dashscope.aliyuncs.com/compatible-mode/v1").rstrip("/"))
 
+
+def vision_configuration():
+    text_key, text_base = configuration()
+    base = (os.getenv("LLM_VL_BASE_URL") or text_base).rstrip("/")
+    key = (os.getenv("LLM_VL_API_KEY") or "").strip()
+    return key or (text_key if base == text_base else ""), base
 
 def fingerprint(api_key=None, base_url=None):
     key, base = configuration(api_key, base_url)

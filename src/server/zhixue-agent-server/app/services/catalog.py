@@ -26,28 +26,59 @@ def list_courses(repository, user_id: str) -> list:
     rows = [row for row in repository.list("courses")
             if isinstance(row, dict) and row.get("userId") == user_id]
     points = [row for row in repository.list("knowledge_points") if isinstance(row, dict)]
+    profile = repository.get("profiles", user_id) or {}
+    owned_courses = {row.get("knowledgePointId"): row.get("sourceCourse")
+                     for row in profile.get("mastery", []) if isinstance(row, dict)}
     by_course = {}
     for row in points:
-        by_course.setdefault(row.get("course") or "", []).append(row)
+        course = owned_courses.get(row.get("kpId")) or row.get("course") or ""
+        by_course.setdefault(course, []).append(row)
     return [{
         "courseName": row.get("courseName"),
         "examDate": row.get("examDate") or "",
+        "priority": row.get("priority") or "中",
         "pointCount": len(by_course.get(row.get("courseName") or "", [])),
     } for row in sorted(rows, key=lambda r: str(r.get("courseName") or ""))]
 
 
 def save_course(repository, user_id: str, name: str, exam_date: str = "",
-                old_name: str = "") -> dict:
+                old_name: str = "", priority: str | None = None) -> dict:
     name = str(name or "").strip()[:60]
     if not name:
         raise ValueError("课程名不能为空")
-    if old_name and old_name != name:
-        repository.delete("courses", _course_key(user_id, old_name))
-    repository.save("courses", _course_key(user_id, name), {
-        "userId": user_id, "courseName": name,
-        "examDate": str(exam_date or "").strip()[:20], "updatedAt": _now(),
-    })
-    return {"courseName": name, "examDate": exam_date}
+    if priority is not None and (not isinstance(priority, str) or priority not in {"高", "中", "低"}):
+        raise ValueError("优先级应为高、中或低")
+    with repository.transaction():
+        key = _course_key(user_id, name)
+        previous_key = _course_key(user_id, old_name or name)
+        previous = repository.get("courses", previous_key) or {}
+        if previous_key != key and repository.get("courses", key):
+            raise ValueError("已存在同名课程")
+        record = dict(previous, userId=user_id, courseName=name,
+                      examDate=str(exam_date or "").strip()[:20], updatedAt=_now(),
+                      priority=priority or previous.get("priority") or "中")
+        deletes = [("courses", previous_key)] if previous_key != key else []
+        saves = [("courses", key, record)]
+        if previous_key != key and previous:
+            for collection in ("deadlines", "knowledge_bases"):
+                for row_id in repository.ids(collection):
+                    row = repository.get(collection, row_id)
+                    if row and row.get("userId") == user_id and row.get("courseName") == old_name:
+                        saves.append((collection, row_id, dict(row, courseName=name)))
+            profile = repository.get("profiles", user_id) or {}
+            points = {row.get("kpId") for row in repository.list("knowledge_points")
+                      if isinstance(row, dict) and row.get("course") == old_name}
+            mastery = []
+            for row in profile.get("mastery", []):
+                scoped_course = row.get("sourceCourse")
+                if scoped_course == old_name or (not scoped_course and row.get("knowledgePointId") in points):
+                    row = dict(row, sourceCourse=name)
+                mastery.append(row)
+            if profile and mastery != profile.get("mastery"):
+                saves.append(("profiles", user_id, dict(profile, mastery=mastery,
+                    profileVersion=int(profile.get("profileVersion") or 0) + 1, updatedAt=_now())))
+        repository.apply_batch(deletes, saves)
+    return {"courseName": name, "examDate": record["examDate"], "priority": record["priority"]}
 
 
 def delete_course(repository, user_id: str, name: str) -> bool:
@@ -72,11 +103,11 @@ def list_points(repository, user_id: str, course: str = "") -> list:
     for row in repository.list("knowledge_points"):
         if not isinstance(row, dict):
             continue
-        row_course = row.get("course") or ""
-        if course and row_course != course:
-            continue
         kp_id = str(row.get("kpId") or "")
         mine_row = mine.get(kp_id) or {}
+        row_course = mine_row.get("sourceCourse") or row.get("course") or ""
+        if course and row_course != course:
+            continue
         result.append({
             "kpId": kp_id,
             "name": row.get("name") or kp_id,
@@ -138,7 +169,7 @@ def upsert_points(repository, user_id: str, course: str, names: list) -> dict:
             continue
         row = {"knowledgePointId": kp_id,
                "knowledgePointName": registry.name_of(repository, kp_id, name),
-               "masteryScore": 0, "source": "declared",
+               "masteryScore": 0, "source": "declared", "sourceCourse": course,
                "assessed": False, "attempts": 0}
         mastery.append(row)
         index[kp_id] = row

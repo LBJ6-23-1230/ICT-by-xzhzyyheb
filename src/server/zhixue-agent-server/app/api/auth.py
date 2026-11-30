@@ -108,6 +108,10 @@ def register():
         return _error("INTERNAL_ERROR", "auth repository is not configured", 500)
     data = _body()
     try:
+        if "loginName" in data:
+            from app.auth import web_accounts
+            return jsonify(web_accounts.register(
+                _repository, data.get("loginName"), data.get("nickname"), data.get("password"))), 201
         result = service.register_and_provision(_repository, data.get("nickname"),
                                        data.get("grade"), data.get("phone"),
                                        data.get("password"), with_demo_data=_seed_demo_data(data))
@@ -152,6 +156,9 @@ def login():
         return jsonify(result)
 
     try:
+        if "loginName" in data:
+            from app.auth import web_accounts
+            return jsonify(web_accounts.login(_repository, data.get("loginName"), data.get("password")))
         result = service.login_by_phone(_repository, data.get('phone'), data.get('password'))
     except service.AuthError as error:
         return _auth_error(error)

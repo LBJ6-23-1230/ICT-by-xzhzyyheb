@@ -290,6 +290,7 @@ def agent_health():
     return jsonify({
         "status": "ok",
         "llm_ready": chat_llm.llm_ready(),
+        "vision_configured": chat_llm.vision_ready(),
         "provider": "qwen",
         "model": chat_llm.llm_model(),
         "baseUrl": chat_llm.llm_base_url(),

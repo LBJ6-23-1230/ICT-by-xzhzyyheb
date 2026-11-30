@@ -22,6 +22,8 @@ v3.env
 *.sqlite
 *.sqlite-journal
 data/repository.json
+/src/server/zhixue-agent-server/data/repository.json
+/src/server/zhixue-agent-server/data/repository.json.process.lock
 *.log
 *.tgz
 *.zip

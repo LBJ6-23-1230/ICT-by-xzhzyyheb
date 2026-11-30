@@ -1,9 +1,9 @@
-# 课序 · 大学生复习规划智能体
+# 知序方舟——基于华为云AgentArts的大学生学情诊断与动态复习规划智能体
 
 > 华为 ICT 大赛 创新赛 · 赛题 2：基于华为云 AgentArts 智能体开发平台的 Agent 设计和应用
-> 武汉理工大学 · 知行迭代队
+> 武汉理工大学 · TripleCore队
 
-课序把「学生今天该学什么」从"凭感觉"变成"有依据、可核验、会随做题结果自动调整"。
+知序方舟把「学生今天该学什么」从"凭感觉"变成"有依据、可核验、会随做题结果自动调整"。
 
 ---
 
@@ -17,7 +17,7 @@
 
 学生真正的困难不是没有题做，而是：错题越攒越多却不知道补哪一块；计划排得漂亮，一遇作业和考试就崩；问 AI「我哪里薄弱」，得到的往往是通用建议，**没有一条能追到自己的数据**。
 
-课序用 **AgentArts 多智能体**把这些串成闭环，并且让界面上的每个数字都能点开看依据。
+知序方舟用 **AgentArts 多智能体**把这些串成闭环，并在工作台展示学习证据、工具结果和运行记录。
 
 ---
 
@@ -65,16 +65,16 @@
 ```bash
 cd src/server/zhixue-agent-server
 
-# Python 3.12（3.10 也可跑，依赖见 requirements.txt）
+# Python 3.12（依赖版本已锁定）
 python -m venv .venv
 source .venv/bin/activate        # Windows: .venv\Scripts\activate
-pip install flask flask-cors python-dotenv openai pypdf pymupdf olefile
+python -m pip install -r requirements.txt
 
 cp .env.example .env             # 按需填写
 python run.py                    # 默认 http://127.0.0.1:5000
 ```
 
-打开 `http://127.0.0.1:5000/demo` 即可看到工作台。
+在 Windows 上也可以从仓库根目录运行 `powershell -ExecutionPolicy Bypass -File .\src\start-backend.ps1 -Port 5000`。浏览器打开 `http://127.0.0.1:5000/` 后进入登录页，可用账号名和密码注册空白账号。默认关闭演示数据。云端对话和平台分派需要配置 AgentArts。
 
 ### 2. MCP 服务（平台要调的那部分）
 
@@ -87,36 +87,34 @@ python -m zhixue_mcp.server --host 0.0.0.0 --port 8443 \
 
 > MCP 必须**公网可达 + HTTPS + API Key**，平台才能连上。
 
-### 3. 鸿蒙 App（可选）
+### 3. HarmonyOS 基线参考
 
-`src/app/` 是 HarmonyOS 工程，用 DevEco Studio 打开；接口地址在 App 的「接口环境」页配置。
+`src/app/` 保留了 HarmonyOS 基线工程。知序方舟学习工作台由浏览器直接访问。
 
 ---
 
 ## 目录结构
 
 ```text
-课序-AgentArts/
+ICT-by-xzhzyyheb/
 ├── README.md                    ← 你正在看的
 ├── LICENSE
 ├── .gitignore
 ├── docs/
 │   ├── 工程交接说明.md           工程构成、启动方式、验证范围
-│   ├── 材料说明.txt              提交材料清单
+│   ├── 00-材料说明.txt           提交材料清单
 │   ├── 平台接入说明.md           ★ MCP / 控制器 / 工作流怎么配（含踩坑）
 │   ├── 演示脚本-三分钟.md        ★ 现场怎么演
 │   └── SHA256SUMS.txt            提交包校验值
-├── materials/                   初赛提交材料（视频因体积未入库）
+├── materials/                   初赛归档材料（沿用提交时文件名，视频未入库）
 │   ├── 作品信息收集表.docx
-│   ├── 作品介绍-课序.pptx / .pdf
-│   ├── 作品设计说明-课序.docx / .pdf
 │   └── 团队合照.jpg
 └── src/
     ├── app/                     HarmonyOS 工程
     ├── server/zhixue-agent-server/
     │   ├── app/                 网关（API / 服务 / agentarts 客户端）
     │   ├── zhixue_mcp/          MCP 服务（12 个工具 + 契约）
-    │   ├── web/index.html       工作台（单文件，无构建链）
+    │   ├── web/                 工作台页面（无构建链）
     │   └── data/                题库等静态数据
     ├── contracts/               接口契约与 fixture
     ├── tools/                   自检与运维脚本
@@ -143,7 +141,7 @@ cd src/server/zhixue-agent-server
 
 python -m zhixue_mcp.server --check                 # 12 个工具
 python -m pytest tests -q                           # 单元测试
-python ../../tools/verify_agentarts_s3.py           # MCP 端到端（需服务在跑）
+python -m pytest tests/test_mcp_tools.py tests/test_agentarts_gateway.py -q
 ```
 
 ---
@@ -152,20 +150,30 @@ python ../../tools/verify_agentarts_s3.py           # MCP 端到端（需服务�
 
 ```bash
 # 网关
+DEMO_ENABLED=0
 AGENTARTS_ENABLED=1
 AGENTARTS_MODE=cloud
 AGENTARTS_API_STYLE=runtime
+AGENTARTS_REGION=<运行时区域>
 AGENTARTS_ENDPOINT=<运行时访问域名>
 AGENTARTS_RUNTIME_NAME=<运行时名称>
+AGENTARTS_RUNTIME_ENDPOINT_ALIAS=<发布端点别名>
 AGENTARTS_API_KEY=<工作负载身份 Key>
 MCP_BASE_URL=https://127.0.0.1:8443
 MCP_API_KEY=<MCP Key>
 ZHIXUE_DB=sqlite:/abs/path/repository.sqlite
 
-# 出题模型
-DASHSCOPE_API_KEY=<百炼 Key>
-LLM_MODEL=qwen-plus
+# 对话与错题解析使用文本模型
+LLM_BASE_URL=<文本模型的 OpenAI 兼容 Base URL>
+LLM_API_KEY=<文本模型 API Key>
+LLM_MODEL=<文本模型 ID>
+# 错题识别使用视觉模型
+LLM_VL_BASE_URL=<视觉模型的 OpenAI 兼容 Base URL>
+LLM_VL_API_KEY=<视觉模型 API Key>
+LLM_VL_MODEL=<视觉模型 ID>
 ```
+
+使用百炼时可沿用 `DASHSCOPE_API_KEY`。模型和 AgentArts 由后端通过 HTTPS 调用。平台调用 MCP 需要在 AgentArts 中登记公网 HTTPS 地址。手机号绑定需要按 `.env.example` 配置云短信，账号名注册和登录可以独立使用。
 
 > ⚠️ 所有凭据只放本地 `.env`，**不要提交到仓库**。`.gitignore` 已排除。
 
@@ -177,7 +185,7 @@ LLM_MODEL=qwen-plus
 |---|---|
 | 出题时延 | 2 道题约 8–60 秒，取决于模型；演示建议预生成 |
 | 出题偶发失败 | 模型可能给出重复选项，服务端会重试一次，仍失败则如实返回"资料不足" |
-| 多用户隔离 | 当前为演示单账号；正式版需接登录与租户隔离 |
+| Web 账号 | 支持账号名注册和登录，课程、画像、对话和错题按账号归属读取 |
 | 效果评估 | 已有链路验收（14 项），缺标注集上的量化指标 |
 
 ---
@@ -187,9 +195,10 @@ LLM_MODEL=qwen-plus
 | 想了解 | 看这里 |
 |---|---|
 | 平台侧怎么配（MCP/控制器/工作流/常见故障） | [docs/平台接入说明.md](docs/平台接入说明.md) |
+| 赛题 2、功能清单与知学 Mate 差异 | [功能与基线对照](docs/赛题2功能与基线对照.md) |
 | 现场怎么演 | [docs/演示脚本-三分钟.md](docs/演示脚本-三分钟.md) |
 | 工程怎么跑、验证了什么 | [docs/工程交接说明.md](docs/工程交接说明.md) |
-| 提交材料清单 | [docs/材料说明.txt](docs/材料说明.txt) |
+| 提交材料清单 | [docs/材料说明.txt](docs/00-材料说明.txt) |
 
 ---
 

@@ -266,7 +266,11 @@ def update_available_minutes():
 			return jsonify({"errorCode": "CONFLICT", "message": "plan changed; refresh before applying new constraints"}), 409
 		if course:
 			profile = _repository.get("profiles", owner) or {}
-			pool = [r for r in profile.get("mastery", []) if r.get("sourceCourse") == course]
+			from app.services import catalog
+			course_points = {point["kpId"] for point in catalog.list_points(_repository, owner, course) if point["inScope"]}
+			pool = [row for row in profile.get("mastery", [])
+				        if row.get("sourceCourse") == course or
+				        (not row.get("sourceCourse") and row.get("knowledgePointId") in course_points)]
 			assignments = [t for t in plan.get("tasks", []) + plan.get("unscheduledTasks", []) if t.get("source") in ("ddl", "manual", "partner", "exam_review", "today") and t.get("status") != "completed"]
 			if not pool and not any(t.get("sourceCourse") == course for t in assignments):
 				return jsonify({"errorCode": "BAD_REQUEST", "message": "该课程暂无候选知识点，请先导入课程或资料"}), 400

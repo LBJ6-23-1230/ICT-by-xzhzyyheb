@@ -1,0 +1,39 @@
+# 依赖与虚拟环境
+.venv/
+venv/
+env/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# 凭据（绝不入库）
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+mcp.env
+gateway.env
+v2.env
+v3.env
+
+# 数据与运行产物
+*.sqlite
+*.sqlite-journal
+data/repository.json
+*.log
+*.tgz
+*.zip
+
+# 大文件（视频单独分发）
+*.mp4
+*.mov
+
+# 系统与编辑器
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.bak-*
+*.bak

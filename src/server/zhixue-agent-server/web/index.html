@@ -1,0 +1,1269 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>课序 · 复习工作台</title>
+<style>
+  :root {
+    --bg:#f0efe9; --card:#fffefa; --line:#dcded5; --text:#182b26; --muted:#515e56;
+    --brand:#1e5947; --ok:#20634c; --warn:#8c4a21; --err:#aa3326;
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; color:var(--text); background:var(--bg); font:15px/1.55 "Segoe UI","Microsoft YaHei",sans-serif; }
+  button,input,textarea { font:inherit; color:inherit; }
+  button { cursor:pointer; border:1px solid var(--line); background:var(--card); border-radius:8px; padding:9px 13px; }
+  button:hover { border-color:var(--brand); }
+  button:disabled { opacity:.6; cursor:not-allowed; }
+  :focus-visible { outline:3px solid #ae5a30; outline-offset:3px; }
+  button.primary { background:var(--brand); color:#fff; border-color:var(--brand); font-weight:650; }
+  header { border-bottom:1px solid var(--line); background:var(--card); }
+  .masthead { max-width:1510px; margin:auto; padding:14px 30px; display:flex; flex-wrap:wrap; gap:16px; align-items:center; justify-content:space-between; }
+  .brand { display:flex; align-items:center; gap:12px; }
+  .logo { display:grid; place-items:center; width:42px; height:42px; border-radius:6px 14px 6px 6px; background:var(--brand); color:#fff; font:700 24px "STSong","SimSun",serif; }
+  .name { font-size:20px; font-weight:750; line-height:1.1; }
+  .sub { font-size:12px; color:var(--muted); margin-top:4px; }
+  .header-actions,.runtime-status,.toolbar,.row,.bar,.sugs { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+  .runtime-status { font-size:12px; color:var(--muted); }
+  .badge { display:inline-flex; align-items:center; gap:6px; font-size:12px; font-weight:650; border-radius:20px; padding:4px 9px; background:#edece5; }
+  .badge.cloud::before,.badge.local::before { content:""; width:7px; height:7px; border-radius:50%; background:currentColor; }
+  .badge.cloud { color:var(--ok); background:#e4eee6; }
+  .badge.local,.local-tag { color:var(--warn); background:#f8ecdf; }
+  main { width:100%; max-width:1510px; margin:auto; display:grid; grid-template-columns:minmax(0,1fr) minmax(305px,350px); gap:24px; padding:24px 30px 32px; align-items:start; }
+  .panel { min-width:0; background:var(--card); border:1px solid var(--line); border-radius:16px; overflow:hidden; }
+  .desk { display:flex; flex-direction:column; min-height:clamp(540px, calc(100dvh - 125px), 836px); }
+  .panel-header { padding:16px 22px; border-bottom:1px solid var(--line); display:flex; align-items:center; flex-wrap:wrap; justify-content:space-between; gap:10px; }
+  .panel h2 { font-size:17px; margin:0; }
+  .toolbar button { background:transparent; font-size:13px; min-height:36px; padding:6px 9px; }
+  .body { padding:16px 20px; min-width:0; overflow-wrap:anywhere; }
+  #chat { flex:1; min-height:350px; max-height:calc(100dvh - 260px); overflow:auto; padding:22px; }
+  .welcome { display:grid; gap:18px; }
+  .hero { position:relative; isolation:isolate; overflow:hidden; padding:28px 28px 26px; min-height:178px; border-radius:12px; background:#193c31; color:#fffaf0; }
+  .hero::before,.hero::after { content:""; position:absolute; z-index:-1; border:1px solid #6e947c; width:240px; height:275px; border-radius:45% 50% 10% 0; right:-65px; bottom:-165px; transform:rotate(-27deg); }
+  .hero::after { right:-35px; bottom:-185px; transform:rotate(-42deg); box-shadow:0 0 0 12px #315648,0 0 0 26px #284c3f; }
+  .hero .overline { font-size:13px; color:#c7dbca; letter-spacing:.11em; }
+  .hero h3 { margin:8px 0 7px; font:700 clamp(30px,4vw,49px)/1.2 "STSong","SimSun",serif; letter-spacing:-.02em; }
+  .hero p { position:relative; margin:0; color:#e0ebe1; }
+  .task-menu { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px; }
+  .task-menu button { position:relative; text-align:left; min-height:90px; padding:14px 28px 14px 13px; }
+  .task-menu button:hover { background:#eaf1e7; }
+  .task-menu strong,.task-menu small { display:block; }
+  .task-menu strong { font-size:15px; }
+  .task-menu small { color:var(--muted); font-size:12px; margin-top:4px; }
+  .task-menu button::after { content:"↗"; position:absolute; top:13px; right:12px; color:var(--brand); }
+  #welcomeScope { justify-self:start; padding:6px 0; color:var(--brand); border:none; background:transparent; text-decoration:underline; text-underline-offset:4px; }
+  .composer { padding:14px 22px 12px; border-top:1px solid var(--line); background:#f9f9f3; }
+  .row { flex-wrap:nowrap; }
+  input:not([type=file]), textarea { min-width:0; padding:10px 12px; border:1px solid #c8d1c7; border-radius:8px; background:#fff; }
+  input[type=text],#obCourse { flex:1; }
+  .tip { font-size:12px; color:var(--muted); margin-top:7px; overflow-wrap:anywhere; }
+  .side { display:grid; gap:16px; }
+  .side .body { padding-top:12px; }
+  .legend { display:flex; flex-wrap:wrap; gap:7px 12px; font-size:12px; color:var(--muted); padding-bottom:10px; border-bottom:1px solid var(--line); }
+  .legend span { display:inline-flex; align-items:center; gap:5px; }
+  .legend i,.step .dot { width:8px; height:8px; background:#8b948d; border-radius:50%; flex:none; }
+  .legend i { display:inline-block; }
+  #timeline { max-height:330px; overflow:auto; }
+  .step { display:flex; gap:10px; align-items:flex-start; padding:10px 0; border-bottom:1px dashed var(--line); font-size:14px; }
+  .step:last-child,.evi:last-child { border-bottom:0; }
+  .step .dot { margin-top:7px; }
+  .step.run .dot { background:#3f6888; }
+  .step.agent .dot { background:var(--ok); }
+  .step.tool .dot { background:var(--warn); }
+  .step.err .dot { background:var(--err); }
+  .step .meta,.src,.empty { color:var(--muted); font-size:13px; }
+  .empty { margin:10px 0 0; }
+  .study-count { font-weight:700; margin:0 0 8px; }
+  .deadline-list { list-style:none; margin:0; padding:0; }
+  .deadline-list li { display:flex; justify-content:space-between; flex-wrap:wrap; gap:4px 10px; padding:8px 0; border-top:1px solid var(--line); }
+  .deadline-list .urgent { color:var(--warn); font-weight:650; }
+  .catalog-status { color:var(--muted); font-size:13px; margin:0 0 8px; }
+  .catalog-status[data-error] { color:var(--err); }
+  .modal .evi { flex-wrap:wrap; }
+  .active-run { display:inline-block; color:var(--brand); font-size:13px; margin-bottom:6px; }
+  .evi,.modal .kv { padding:9px 0; border-bottom:1px dashed var(--line); font-size:14px; }
+  code { overflow-wrap:anywhere; background:#edece5; padding:2px 4px; border-radius:4px; font-size:12px; }
+  .msg { margin:0 0 12px; padding:12px 15px; border-radius:10px; white-space:pre-wrap; overflow-wrap:anywhere; }
+  .msg.user { background:#dceade; width:fit-content; max-width:90%; margin-left:auto; border-bottom-right-radius:2px; }
+  .msg.agent { background:#f4f4ed; border:1px solid var(--line); border-bottom-left-radius:2px; }
+  .msg.agent:empty { display:none; }
+  .quiz,.fold { margin-top:10px; border:1px solid var(--line); padding:12px; border-radius:10px; background:var(--card); }
+  .quiz .q { margin:8px 0; font-weight:650; }
+  .quiz .opt { display:block; width:100%; margin:6px 0; text-align:left; }
+  .quiz .opt.sel { border-color:var(--brand); background:#e8f0e7; }
+  .quiz .opt.ok { border-color:var(--ok); background:#e4eee6; }
+  .quiz .opt.bad { border-color:var(--err); background:#fbeae5; }
+  .quiz .result { margin-top:10px; padding:10px; background:#f4f4ed; border-radius:8px; }
+  .quiz .expl { padding:6px 10px; background:var(--card); border-left:2px solid var(--brand); }
+  .more { color:var(--brand); font-size:13px; padding:5px 8px; }
+  .foot { display:flex; flex-wrap:wrap; gap:6px; margin-top:10px; padding-top:10px; border-top:1px dashed var(--line); }
+  .foot button { font-size:13px; padding:5px 9px; }
+  .fold .item { display:block; width:100%; text-align:left; margin-bottom:6px; }
+  .fold .item:last-child { margin-bottom:0; }
+  .modal { position:fixed; inset:0; z-index:10; display:none; place-items:center; padding:18px; background:#13261f80; }
+  .modal.open { display:grid; }
+  .modal .box { padding:18px 20px; width:min(700px,100%); max-height:85dvh; overflow:auto; background:var(--card); border:1px solid var(--line); border-radius:14px; overflow-wrap:anywhere; }
+  .modal h3 { margin:0 0 12px; font-size:21px; }
+  .modal .close { float:right; padding:0; line-height:34px; width:34px; font-size:21px; }
+  @media (max-width:900px) {
+    .masthead { padding:12px 18px; }
+    main { grid-template-columns:minmax(0,1fr); padding:16px 18px; gap:14px; }
+    .desk { min-height:0; }
+    .side { grid-template-columns:1fr 1fr; gap:12px; }
+    #chat { min-height:320px; max-height:65dvh; }
+  }
+  @media (max-width:580px) {
+    main { padding:12px; }
+    .masthead,.panel-header,.composer,#chat { padding:12px; }
+    .masthead { gap:10px; }
+    .task-menu,.side { grid-template-columns:minmax(0,1fr); }
+    .task-menu button { min-height:57px; padding-block:8px; }
+    .hero { padding:18px; min-height:0; }
+    #chat { max-height:none; min-height:0; }
+    #chat:has(.msg) { max-height:62dvh; min-height:240px; }
+    .toolbar button,.header-actions button { min-height:42px; }
+    .modal .row { flex-wrap:wrap; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="masthead">
+    <div class="brand">
+      <div class="logo" aria-hidden="true">序</div>
+      <div><div class="name">课序</div><div class="sub">大学生复习规划智能体</div></div>
+    </div>
+    <div class="runtime-status" role="status">
+      <span id="badge" class="badge">连接中…</span>
+      <span id="runtime"></span>
+    </div>
+    <nav class="header-actions" aria-label="学习资料与记录">
+      <button id="profileChip">学情</button>
+      <button id="scopeChip">学习范围</button>
+      <button id="wrongChip">错题本</button>
+    </nav>
+  </div>
+</header>
+
+<main>
+  <section class="panel desk" aria-labelledby="deskTitle">
+    <div class="panel-header">
+      <h2 id="deskTitle">学习工作台</h2>
+      <div class="toolbar">
+        <button id="btnUpload">上传讲义</button>
+        <button id="btnPhoto">拍错题</button>
+        <button id="btnSchedule">课程表</button>
+        <button id="btnDeadline">作业截止</button>
+        <input type="file" id="fileInput" accept=".pdf,.docx,.doc,.md,.txt,.pptx,.xlsx,.csv" hidden />
+        <input type="file" id="photoInput" accept="image/*" hidden />
+      </div>
+    </div>
+    <div class="body" id="chat" role="log" aria-label="学习对话">
+      <div class="welcome" id="welcome">
+        <div class="hero">
+          <div class="overline">今日复习</div>
+          <h3>今晚先学什么？</h3>
+          <p>带上课程、讲义和可用时间，找出下一步。</p>
+        </div>
+        <div class="task-menu">
+          <button data-q="帮我看看我哪里薄弱"><strong>查看薄弱点</strong><small>从最近的练习找线索</small></button>
+          <button data-q="我今晚只有60分钟怎么安排"><strong>安排 60 分钟</strong><small>看看什么先做、什么延期</small></button>
+          <button data-q="出两道二叉树遍历的题"><strong>做两道练习</strong><small>用讲义复习二叉树遍历</small></button>
+        </div>
+        <button id="welcomeScope">先设定学习范围</button>
+      </div>
+    </div>
+    <form class="composer" id="messageForm">
+      <div class="row">
+        <input type="text" id="input" aria-label="学习问题" placeholder="例如：我今晚只有 60 分钟，怎么安排？" />
+        <button class="primary" id="btnSend" type="submit">发送</button>
+      </div>
+      <div class="tip" id="tip" role="status"></div>
+    </form>
+  </section>
+
+  <aside class="side" aria-label="学习与执行记录">
+    <section class="panel">
+      <div class="panel-header"><h2>课程与截止</h2><button class="more" id="studyDeadline" type="button">导入截止</button></div>
+      <div class="body" id="study"><p class="empty">添加课表和作业后，可以在这里查看最近截止。</p></div>
+    </section>
+    <section class="panel">
+      <div class="panel-header"><h2>执行记录</h2></div>
+      <div class="body">
+        <div class="legend">
+          <span><i style="background:#3f6888"></i>运行</span>
+          <span><i style="background:#20634c"></i>工作流</span>
+          <span><i style="background:#8c4a21"></i>工具</span>
+          <span><i style="background:#aa3326"></i>错误</span>
+        </div>
+        <div id="timeline" aria-live="polite"><p class="empty">提交问题后，可在这里查看分派和工具调用。</p></div>
+      </div>
+    </section>
+    <section class="panel">
+      <div class="panel-header"><h2>运行详情</h2></div>
+      <div class="body" id="evidence">
+        <div id="runinfo"><p class="empty">运行 ID 与会话 ID 会在请求开始后出现。</p></div>
+        <div id="artifactInfo"></div>
+      </div>
+    </section>
+  </aside>
+</main>
+
+<div class="modal" id="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+  <div class="box">
+    <button class="close" id="modalClose" aria-label="关闭详情">×</button>
+    <h3 id="modalTitle"></h3>
+    <div id="modalBody"></div>
+  </div>
+</div>
+
+<div class="modal" id="wrongModal" role="dialog" aria-modal="true" aria-labelledby="wrongTitle">
+  <div class="box">
+    <button class="close" id="wrongClose" aria-label="关闭错题本">×</button>
+    <h3 id="wrongTitle">错题本</h3>
+    <div class="empty" style="margin-bottom:8px">交卷时错的题会自动进来；拍题确认做错也可以手动加入。</div>
+    <div id="wrongList"></div>
+  </div>
+</div>
+
+<div class="modal" id="importModal" role="dialog" aria-modal="true" aria-labelledby="impTitle">
+  <div class="box">
+    <button class="close" id="impClose" aria-label="关闭导入">×</button>
+    <h3 id="impTitle">导入</h3>
+    <div class="empty" id="impHint" style="margin-bottom:8px"></div>
+    <textarea id="impText" rows="5" aria-label="要导入的内容" aria-describedby="impHint"
+      style="width:100%;padding:8px 10px;border:1px solid #e5e7eb;border-radius:8px;
+             font-size:13px;line-height:1.7;resize:vertical"></textarea>
+    <div id="impFileRow" style="margin-top:8px;font-size:12px;color:#6b7280">
+      也可以直接选一张课表截图：<input type="file" id="impFile" accept="image/*" />
+    </div>
+    <button class="primary" id="impSave" style="margin-top:12px">导入</button>
+  </div>
+</div>
+
+<div class="modal" id="onboard" role="dialog" aria-modal="true" aria-labelledby="obTitle">
+  <div class="box">
+    <button class="close" id="obClose" aria-label="关闭学习范围">×</button>
+    <h3 id="obTitle">课程与知识点</h3>
+    <div class="empty" style="margin-bottom:10px">
+      课程可手动创建，也可从课表导入；知识点可批量粘贴或从文件导入。
+      所有条目都能改名或删除——学习范围以你填的为准。
+    </div>
+
+    <div class="row" style="border:none;padding:0 0 10px;gap:6px">
+      <input id="obCourse" placeholder="课程名，如 数据结构" aria-label="课程名称" />
+      <input id="obExam" placeholder="考试日期 YYYY-MM-DD（可空）" aria-label="考试日期（可空）" style="width:200px" />
+      <button id="obAddCourse">添加课程</button>
+    </div>
+    <p id="catalogStatus" class="catalog-status" role="status"></p>
+    <div id="obCourses" class="fold" style="display:block"></div>
+
+    <div style="margin-top:14px">
+      <b style="font-size:13px">知识点（每行一个）</b>
+      <textarea id="obPointsText" rows="4" aria-label="知识点，每行一个" placeholder="二叉树遍历&#10;图算法&#10;哈希冲突"
+        style="width:100%;margin-top:6px;padding:8px 10px;border:1px solid #e5e7eb;
+               border-radius:8px;font-size:13px;line-height:1.7;resize:vertical"></textarea>
+      <div class="sugs" style="margin-top:8px">
+        <button class="sug" id="obAddPoints">加入学习范围</button>
+        <button class="sug" id="obImportFile">从文件导入</button>
+        <input type="file" id="obFile" accept=".txt,.md,.csv" hidden />
+      </div>
+    </div>
+    <div id="obPoints" class="fold" style="display:block;margin-top:10px"></div>
+  </div>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const chat = $("chat"), timeline = $("timeline");
+const escapeHtml = value => String(value ?? "").replace(/[&<>"']/g, char => ({
+  "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+})[char]);
+let sessionId = "chat-" + Math.random().toString(36).slice(2, 10);
+let runFailed = false;
+let runEnded = false;
+let localReply = false;
+let agentBuffer = "";
+let agentEl = null;
+const modalStack = [];
+
+async function getJson(url, options) {
+  const response = await fetch(url, options);
+  const data = await response.json().catch(() => null);
+  if (!response.ok || !data || data.errorCode) {
+    throw new Error(data?.message || data?.errorCode || (response.ok ? "响应格式无效" : "请求失败（HTTP " + response.status + "）"));
+  }
+  return data;
+}
+
+function showDialog(id) {
+  const dialog = $(id);
+  if (dialog.classList.contains("open")) return;
+  modalStack.push({ dialog, previous: document.activeElement });
+  dialog.classList.add("open");
+  dialog.querySelector(".close").focus();
+}
+
+function hideDialog(id) {
+  const current = modalStack.at(-1);
+  if (current?.dialog.id !== id) return;
+  modalStack.pop();
+  current.dialog.classList.remove("open");
+  const target = current.previous?.isConnected ? current.previous : modalStack.at(-1)?.dialog.querySelector(".close");
+  target?.focus();
+}
+
+document.addEventListener("keydown", event => {
+  const current = modalStack.at(-1);
+  if (!current) return;
+  if (event.key === "Escape") {
+    event.preventDefault();
+    hideDialog(current.dialog.id);
+  } else if (event.key === "Tab") {
+    const controls = [...current.dialog.querySelectorAll('button:not(:disabled), input:not(:disabled), textarea:not(:disabled), a[href]')]
+      .filter(el => !el.hidden && el.getClientRects().length);
+    const first = controls[0], last = controls.at(-1);
+    const active = document.activeElement;
+    if (!controls.includes(active) || (event.shiftKey ? active === first : active === last)) {
+      event.preventDefault();
+      (event.shiftKey ? last : first)?.focus();
+    }
+  }
+});
+
+function addMsg(role, text) {
+  const div = document.createElement("div");
+  div.className = "msg " + role;
+  div.textContent = text;
+  chat.appendChild(div);
+  chat.scrollTop = chat.scrollHeight;
+  return div;
+}
+
+// 极简 Markdown：只处理 **加粗** 和换行。
+// 模型常输出 **重点**，用 textContent 会原样显示星号，看着像调试信息。
+function renderRich(el, text) {
+  const safe = String(text).replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
+  el.innerHTML = safe
+    .replace(/\*\*(.+?)\*\*/g, "<b>$1</b>")
+    .replace(/^\s*[-*]\s+/gm, "· ")
+    .replace(/\n/g, "<br>");
+}
+
+function addStep(kind, title, meta) {
+  const div = document.createElement("div");
+  div.className = "step " + kind;
+  div.innerHTML = '<span class="dot" aria-hidden="true"></span><div><div>' + escapeHtml(title) + '</div>' +
+                  (meta ? '<div class="meta">' + escapeHtml(meta) + '</div>' : '') + '</div>';
+  timeline.appendChild(div);
+  timeline.scrollTop = timeline.scrollHeight;
+  return div;
+}
+
+async function refreshRuntime() {
+  try {
+    const r = await fetch("/api/v2/agent/runtime");
+    if (!r.ok) throw new Error(r.status);
+    const d = await r.json();
+    const b = $("badge");
+    b.textContent = d.ready ? "已配置 AgentArts" : "AgentArts 未就绪";
+    b.className = "badge " + (d.ready ? "cloud" : "local");
+    $("runtime").textContent = [d.apiStyle, d.runtimeName || d.agentId || "", d.agentVersion]
+      .filter(Boolean).join(" · ");
+  } catch (e) { $("badge").textContent = "网关不可用"; $("badge").className = "badge local"; }
+}
+
+async function send() {
+  const sendButton = $("btnSend");
+  const text = $("input").value.trim();
+  if (!text || sendButton.disabled) return;
+  sendButton.disabled = true;
+  runFailed = false;
+  runEnded = false;
+  localReply = false;
+  $("input").value = "";
+  if ($("welcome")) $("welcome").remove();   // 首次提问后收起欢迎卡
+  const startedAt = Date.now();
+  addMsg("user", text);
+  agentBuffer = "";
+  agentEl = addMsg("agent", "正在提交请求…");
+  $("tip").textContent = "执行记录会显示本次分派与工具调用。";
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 130000);
+  // 出题这类操作要等 30–60 秒，且平台在工具执行期间不发事件。
+  // 不显示计时的话，界面看起来像卡死。
+  const waitStarted = Date.now();
+  if (window.__waitTimer) clearInterval(window.__waitTimer);
+  window.__waitTimer = setInterval(() => {
+    if (agentBuffer || runFailed) return;
+    const secs = Math.round((Date.now() - waitStarted) / 1000);
+    agentEl.textContent = secs > 3
+      ? "处理中… 已等 " + secs + " 秒（复杂请求通常 20–60 秒）"
+      : "…";
+  }, 1000);
+  timeline.innerHTML = "";
+  $("runinfo").innerHTML = "";
+
+  try {
+    const resp = await fetch("/api/v2/agent/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      signal: controller.signal,
+      body: JSON.stringify({ message: text, sessionId })
+    });
+    if (!resp.ok) {
+      const err = await resp.json().catch(() => ({}));
+      agentEl.textContent = "调用失败：" + (err.errorCode || resp.status) + " " + (err.message || "");
+      addStep("err", "请求未运行", "HTTP " + resp.status);
+      if (!$("input").value) $("input").value = text;
+      return;
+    }
+    const reader = resp.body.getReader();
+    const decoder = new TextDecoder();
+    let buf = "";
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buf += decoder.decode(value, { stream: true });
+      buf = buf.replaceAll("\r\n", "\n");
+      const blocks = buf.split("\n\n");
+      buf = blocks.pop();
+      for (const block of blocks) handleBlock(block, text, startedAt);
+    }
+    buf += decoder.decode();
+    if (buf.trim()) handleBlock(buf, text, startedAt);
+    if (!runEnded && !runFailed) {
+      runFailed = true;
+      addStep("err", "连接提前结束", "未收到结束事件");
+      renderRich(agentEl, [agentBuffer, "本轮未完成，请重试。"].filter(Boolean).join("\n\n"));
+    }
+    if ((!runEnded || runFailed) && !$("input").value) $("input").value = text;
+    if (!agentBuffer.trim() && !runFailed) agentEl.textContent = "未收到回复，请重试。";
+  } catch (e) {
+    addStep("err", "连接中断", e.name === "AbortError" ? "等待超时" : e.message);
+    renderRich(agentEl, [agentBuffer, e.name === "AbortError" ? "等待超时，请重试。" : "网络异常，请重试。"].filter(Boolean).join("\n\n"));
+    if (!$("input").value) $("input").value = text;
+  } finally {
+    clearTimeout(timeout);
+    clearInterval(window.__waitTimer);
+    window.__waitTimer = null;
+    sendButton.disabled = false;
+  }
+}
+
+function handleBlock(block, query, startedAt) {
+  if (runEnded || runFailed) return;
+  const data = block.split("\n").filter(line => line.startsWith("data:"))
+    .map(line => line.slice(5).trim()).join("\n");
+  if (!data) return;
+  let obj; try { obj = JSON.parse(data); } catch (e) { return; }
+
+  if (obj.type === "ready") {
+    addStep("run", "开始处理", "runId " + obj.runId);
+    $("runinfo").innerHTML = '<div class="evi"><b>运行 ID</b> <code>' + escapeHtml(obj.runId) +
+      '</code><br><b>会话</b> <code>' + escapeHtml(obj.conversationId) + "</code></div>";
+  } else if (obj.type === "subagent_started") {
+    addStep("agent", "交给 " + (obj.workflowName || "子智能体"), "workflow " + (obj.workflowId || ""));
+  } else if (obj.type === "subagent_finished") {
+    addStep("agent", (obj.workflowName || "子智能体") + " 完成", "");
+    // 平台的 End 节点会同时给 message(summary) 和 workflow_end(output)，
+    // 直接赋值会得到重复两遍的回复。这里只在"当前为空"或"output 更完整"时才覆盖，
+    // 且覆盖前判断是否有包含关系。
+    if (obj.output) {
+      const out = obj.output.trim();
+      if (!agentBuffer.trim()) {
+        agentBuffer = out;
+        renderRich(agentEl, out);
+      } else if (out.length > agentBuffer.trim().length && !out.includes(agentBuffer.trim())) {
+        agentBuffer = out;
+        renderRich(agentEl, out);
+      }
+    }
+  } else if (obj.type === "tool_started") {
+    addStep("tool", "调用工具 " + (obj.name || ""), "");
+  } else if (obj.type === "tool_finished") {
+    addStep("tool", "工具完成 " + (obj.name || ""),
+      (obj.latencyMs ? obj.latencyMs + " ms" : "") + (obj.ok === false ? " · 失败" : ""));
+  } else if (obj.type === "agent_message") {
+    const delta = obj.delta || "";
+    // 平台有三种给法混在一起：逐字增量、整段 summary、工作流最终 output。
+    // 判定规则：长文本（>60 字）视为"整段"，直接替换；短片段视为增量，追加。
+    if (delta.length > 60) {
+      agentBuffer = delta;
+    } else if (delta && !agentBuffer.includes(delta)) {
+      agentBuffer += delta;
+    }
+    renderRich(agentEl, agentBuffer);
+    localReply ||= obj.fallback === "local";
+    chat.scrollTop = chat.scrollHeight;
+  } else if (obj.type === "agent_thinking") {
+    if (!agentBuffer && !runFailed) agentEl.textContent = "处理中…";
+  } else if (obj.type === "metrics") {
+    const l = obj.latency || {};
+    const parts = ["plugin", "model", "overall"].filter(k => l[k] != null)
+      .map(k => k + " " + Math.round(l[k] * 1000) + "ms");
+    if (parts.length) addStep("run", "耗时", parts.join(" · "));
+  } else if (obj.type === "run_failed") {
+    runFailed = true;
+    // 失败也要停表，否则界面一直显示"处理中…已等 N 秒"
+    if (window.__waitTimer) { clearInterval(window.__waitTimer); window.__waitTimer = null; }
+    addStep("err", "运行失败 " + (obj.errorCode || ""), (obj.message || "").slice(0, 160));
+    renderRich(agentEl, "运行失败：" + (obj.message || obj.errorCode || ""));
+  } else if (obj.type === "run_finished") {
+    runEnded = true;
+    if (window.__waitTimer) { clearInterval(window.__waitTimer); window.__waitTimer = null; }
+    if (runFailed) return;
+    if (obj.output) agentBuffer = obj.output;
+    if (obj.incomplete) {
+      runFailed = true;
+      addStep("err", "响应提前结束", "请重新提交");
+      renderRich(agentEl, [agentBuffer, "连接提前结束，请重试。"].filter(Boolean).join("\n\n"));
+      return;
+    }
+    addStep("run", "运行结束", localReply ? "本地能力指引" : "");
+    renderRich(agentEl, agentBuffer);
+    if (localReply) {
+      const tag = document.createElement("span");
+      tag.className = "badge local-tag";
+      tag.textContent = "本地能力指引";
+      agentEl.appendChild(tag);
+      return;
+    }
+    attachEvidence(agentEl, query);
+    loadProfile();
+    attachQuiz(agentEl, startedAt);
+  }
+}
+
+async function upload() {
+  const file = $("fileInput").files[0];
+  if (!file) return;
+  $("tip").textContent = "上传中：解析 " + file.name + " …";
+  $("btnUpload").disabled = true;
+  try {
+    if (!file.size) throw new Error("文件为空");
+    if (file.size > 10 * 1024 * 1024) throw new Error("请把文件压缩或拆分到 10 MB 以内");
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    let binary = "";
+    for (let i = 0; i < bytes.length; i += 0x6000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x6000));
+    const contentBase64 = btoa(binary);
+    const list = await getJson("/api/v1/knowledge-bases");
+    const kb = (list.knowledgeBases && list.knowledgeBases[0]) || (list.items && list.items[0]);
+    if (!kb) throw new Error("还没有知识库，请先在服务端创建");
+    const d = await getJson("/api/v1/knowledge-bases/" + encodeURIComponent(kb.kbId) + "/documents", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ fileName: file.name, contentBase64: contentBase64,
+                             mimeType: file.type || "text/plain", sizeBytes: file.size })
+    });
+    $("tip").textContent = "已解析：" + file.name + "（" + (d.chunkCount || 0) + " 个切片）";
+    $("artifactInfo").innerHTML = '<div class="evi"><b>新上传</b> ' + escapeHtml(d.fileName) +
+      '<br><code>' + escapeHtml(d.documentId) + "</code></div>";
+  } catch (e) {
+    $("tip").textContent = "上传失败：" + e.message;
+  } finally {
+    $("fileInput").value = "";
+    $("btnUpload").disabled = false;
+  }
+}
+
+// 把图片压到长边 1600px 再上传：手机原图动辄 8MB，base64 会撑爆请求体。
+async function imageToBase64(file, maxSide = 1600) {
+  const bitmap = await createImageBitmap(file);
+  const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+  canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+  try { canvas.getContext("2d").drawImage(bitmap, 0, 0, canvas.width, canvas.height); }
+  finally { bitmap.close(); }
+  const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.85));
+  if (!blob) throw new Error("图片转换失败，请换一张图片");
+  const buf = await blob.arrayBuffer();
+  let binary = "";
+  const bytes = new Uint8Array(buf);
+  for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
+  return btoa(binary);
+}
+
+async function analyzePhoto() {
+  const file = $("photoInput").files[0];
+  if (!file) return;
+  $("tip").textContent = "识别中：正在读取图片里的题目…";
+
+  try {
+    const imageBase64 = await imageToBase64(file);
+    const resp = await fetch("/api/v2/agent/vision", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ imageBase64 })
+    });
+    const d = await resp.json();
+
+    if (!d.readable) {
+      // 识别失败要如实说，不猜知识点——否则后面的诊断会基于假题目给结论。
+      $("tip").textContent = "没识别出题目：" + (d.reason || d.message || d.errorCode || "请重拍");
+      addMsg("agent", "这张图我没能识别出题目。" +
+        (d.reason ? "原因：" + d.reason : "") + "\n可以直接把题干打进来，我照样能诊断。");
+      return;
+    }
+
+    const kp = d.knowledgePointGuess ? "疑似知识点：" + d.knowledgePointGuess : "未能判断知识点";
+    const conf = d.confidence != null ? "识别把握 " + Math.round(d.confidence * 100) + "%" : "";
+    const recognized = addMsg("agent", "识别到的题目：\n" + d.stem +
+      (d.options && d.options.length ? "\n" + d.options.join("\n") : "") +
+      "\n" + kp + (conf ? " · " + conf : ""));
+
+    // 拍题确认做错 → 一键进错题本（只记录，不动掌握度；掌握度由判分/错题工具改）
+    if (d.stem) {
+      const addBtn = document.createElement("button");
+      addBtn.className = "more";
+      addBtn.style.marginTop = "6px";
+      addBtn.textContent = "记入错题本";
+      addBtn.onclick = async () => {
+        addBtn.disabled = true;
+        addBtn.textContent = "记录中…";
+        try {
+          const added = await getJson("/api/v2/agent/wrongbook", {
+            method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ stem: d.stem, options: d.options || [],
+                                   knowledgePointId: d.knowledgePointGuess || "未分类",
+                                   knowledgePointName: d.knowledgePointGuess || "未分类",
+                                   reason: d.errorTypeGuess || "",
+                                   sourceType: "photo" }),
+          });
+          addBtn.textContent = "已记入错题本（共 " + added.total + " 题）";
+        } catch (e) {
+          addBtn.textContent = "记录失败";
+          addBtn.disabled = false;
+        }
+      };
+      recognized.appendChild(addBtn);
+    }
+
+    $("tip").textContent = "已识别，确认后点发送即可诊断。";
+    $("input").value = "我拍了这道错题：" + d.suggestedQuery + "，帮我看看错在哪";
+    $("input").focus();
+
+    $("artifactInfo").innerHTML =
+      '<div class="evi"><b>图片识别</b> ' + escapeHtml(file.name || "photo") +
+      '<br>知识点：' + escapeHtml(d.knowledgePointGuess || "未判断") +
+      '<br>把握：' + Math.round((d.confidence || 0) * 100) + "%" +
+      (d.handwriting ? "<br>含手写作答" : "") +
+      (d.errorTypeGuess ? "<br>疑似错因：" + escapeHtml(d.errorTypeGuess) : "") + "</div>";
+  } catch (e) {
+    $("tip").textContent = "识别失败：" + e.message;
+  } finally {
+    $("photoInput").value = "";
+  }
+}
+
+// ------------------------------------------------------------------ 依据链
+// 设计意图：界面上每个数字都能点开看它怎么来的。
+// 掌握度来自工具计算（🧮），引用来自 MCP 检索（📚），两者都不由模型编。
+let profileCache = { mastery: [], wrongBook: [], rules: [], profileVersion: null };
+
+function openModal(title, bodyHtml) {
+  $("modalTitle").textContent = title;
+  $("modalBody").innerHTML = bodyHtml;
+  showDialog("modal");
+}
+
+function closeModal() { hideDialog("modal"); }
+
+async function loadProfile() {
+  try {
+    const resp = await fetch("/api/v2/agent/profile");
+    profileCache = await resp.json();
+    const rows = profileCache.mastery || [];
+    // 学情不是主界面内容，收在顶部一个小入口里，点开才看，避免干扰对话。
+    $("profileChip").textContent = rows.length ? "学情 · " + rows.length + " 个知识点" : "学情";
+    // 冷启动：还没任何知识点时，请用户自己勾选范围（数据来源是"用户声明"，
+    // 不是我们预置——答辩时这一点很关键）。
+
+  } catch (e) { /* 依据面板失败不影响对话 */ }
+}
+
+function showProfileOverview() {
+  const rows = profileCache.mastery || [];
+  if (!rows.length) {
+    openModal("学情", '<div class="kv">先添加课程与知识点，完成练习后就能查看学情。</div>');
+    return;
+  }
+  const html = rows.map((row) =>
+    '<div class="kv"><b>' + escapeHtml(row.knowledgePointName || row.knowledgePointId) + '</b> ' +
+    (row.assessed === false ? "未评估" : Math.round(row.masteryScore) + " · 工具计算") + '<br>' +
+    '<span class="src">来源：' + escapeHtml(profileCache.sourceText || row.source) + '</span></div>'
+  ).join("") +
+    '<div class="kv"><b>画像版本</b> v' + escapeHtml(profileCache.profileVersion ?? "-") + '</div>' +
+    '<div class="kv"><b>换算规则</b><br>' +
+    (profileCache.rules || []).map((r) => escapeHtml(r.id) + "：" + escapeHtml(r.rule)).join("<br>") + '</div>' +
+    '<div style="margin-top:12px"><button id="btnResetScope">重新设定学习范围</button></div>';
+  openModal("学情与换算规则", html);
+  const reset = $("modalBody").querySelector("#btnResetScope");
+  if (reset) {
+    reset.onclick = () => {
+      closeModal();
+      openOnboard();
+    };
+  }
+}
+
+function showMastery(pointId) {
+  const row = (profileCache.mastery || []).find((m) => m.knowledgePointId === pointId) || {};
+  const wrong = (profileCache.wrongBook || []).filter((w) => w.knowledgePointId === pointId);
+  const sourceText = {
+    seed: "演示基线（seed）",
+    assessment: "判分写入（assessment）",
+    wrong_book: "错题录入（wrong_book）"
+  }[row.source] || (row.source || "未知");
+
+  let html = '<div class="kv"><b>当前掌握度</b> ' + (row.assessed === false ? "未评估" : Math.round(row.masteryScore || 0)) +
+    ' <span class="tag">🧮 工具计算</span></div>' +
+    '<div class="kv"><b>来源</b> ' + escapeHtml(sourceText) + '</div>' +
+    '<div class="kv"><b>画像版本</b> v' + escapeHtml(profileCache.profileVersion ?? "-") + '</div>';
+
+  html += '<div class="kv"><b>错题记录</b> ' +
+    (wrong.length ? wrong.map((w) => escapeHtml(w.stem) + "（错 " + escapeHtml(w.wrongCount) + " 次，" +
+      escapeHtml((w.lastWrongAt || "").slice(0, 19)) + "）").join("<br>") : "该知识点暂无错题记录") +
+    '</div>';
+
+  html += '<div class="kv"><b>换算规则</b><br>' +
+    (profileCache.rules || []).map((r) => escapeHtml(r.id) + "：" + escapeHtml(r.rule)).join("<br>") + '</div>';
+
+  openModal((row.knowledgePointName || pointId) + " · 掌握度依据", html);
+}
+
+async function fetchCitations(query) {
+  try {
+    const resp = await fetch("/api/v2/agent/knowledge?q=" + encodeURIComponent(query));
+    const data = await resp.json();
+    return data.hits || [];
+  } catch (e) {
+    return [];
+  }
+}
+
+// 依据挂在**这条回答**下面：用户看的是"这句话凭什么"，而不是侧栏里一堆全局数据。
+async function attachEvidence(bubble, query) {
+  if (!bubble) return;
+
+  const foot = document.createElement("div");
+  foot.className = "foot";
+
+  const btnMastery = document.createElement("button");
+  btnMastery.textContent = "学情与计算规则";
+  btnMastery.onclick = showProfileOverview;
+  foot.appendChild(btnMastery);
+
+  const btnCite = document.createElement("button");
+  btnCite.textContent = "检索讲义…";
+  btnCite.disabled = true;
+  foot.appendChild(btnCite);
+  bubble.appendChild(foot);
+
+  if (!query) { btnCite.textContent = "未找到相关讲义"; return; }
+
+  const hits = await fetchCitations(query);
+  const fold = document.createElement("div");
+  fold.className = "fold";
+  fold.style.display = "none";
+
+  if (!hits.length) {
+    // 没有依据就如实说"没有"，不留一段看起来像引用的话。
+    fold.innerHTML = "<div>未找到相关讲义片段</div>";
+    btnCite.textContent = "未找到相关讲义";
+  } else {
+    fold.innerHTML = hits.map((hit, index) =>
+      '<button class="item" data-i="' + index + '" type="button"><b>' + escapeHtml(hit.fileName || "（未命名文件）") +
+      "</b>" + (hit.headingPath ? " · " + escapeHtml(hit.headingPath) : "") +
+      '<div class="src">' + escapeHtml((hit.text || "").slice(0, 70)) + "…</div></button>").join("");
+    fold.querySelectorAll(".item").forEach((el) => {
+      el.onclick = () => {
+        const hit = hits[Number(el.dataset.i)];
+        openModal("资料片段",
+          '<div class="kv"><b>文件</b> ' + escapeHtml(hit.fileName || "-") + '</div>' +
+          '<div class="kv"><b>章节</b> ' + escapeHtml(hit.headingPath || "-") + '</div>' +
+          '<div class="kv"><b>片段哈希</b> <code>' + escapeHtml(hit.contentHash || "-") + '</code></div>' +
+          '<div class="kv"><b>相似度</b> ' + escapeHtml(hit.score ?? "-") + '</div>' +
+          '<div class="kv" style="white-space:pre-wrap">' + escapeHtml(hit.text) + '</div>');
+      };
+    });
+    btnCite.textContent = "相关讲义 · " + hits.length;
+  }
+
+  btnCite.disabled = false;
+  btnCite.onclick = () => {
+    fold.style.display = fold.style.display === "none" ? "block" : "none";
+  };
+  bubble.appendChild(fold);
+}
+
+// 出题后渲染成可点的练习卡：点选项=作答，提交后网关直连 MCP 判分。
+// 这样页面天然知道每道题的 exerciseId，不需要"第一题对应哪道"的映射。
+async function attachQuiz(bubble, startedAt) {
+  if (!bubble || bubble.dataset.quiz === "1") return;   // 同一气泡只挂一次，避免重复卡片
+  let data;
+  try {
+    data = await (await fetch("/api/v2/agent/exercises?limit=6")).json();
+  } catch (e) { return; }
+
+  // 只看**本次提问之后**生成的题：否则上一轮的题会被反复渲染出来
+  const since = startedAt;
+  const items = (data.exercises || []).filter((ex) => {
+    const t = Date.parse(ex.createdAt || "");
+    return isNaN(t) ? false : t >= since;
+  }).slice(0, 3);
+  if (!items.length) return;
+
+  bubble.dataset.quiz = "1";
+  const card = document.createElement("div");
+  card.className = "quiz";
+  const picks = {};
+
+  items.forEach((ex, index) => {
+    const q = document.createElement("div");
+    q.className = "q";
+    q.textContent = (index + 1) + ". " + ex.stem;
+    card.appendChild(q);
+
+    (ex.options || []).forEach((opt) => {
+      const btn = document.createElement("button");
+      btn.className = "opt";
+      btn.textContent = opt;
+      btn.dataset.q = ex.exerciseId;
+      btn.onclick = () => {
+        if (card.dataset.done === "1" || card.dataset.submitting === "1") return;
+        picks[ex.exerciseId] = String(opt).trim().charAt(0).toUpperCase();
+        card.querySelectorAll('[data-q="' + CSS.escape(ex.exerciseId) + '"]').forEach((el) => el.classList.remove("sel"));
+        btn.classList.add("sel");
+        submit.disabled = Object.keys(picks).length !== items.length;
+      };
+      card.appendChild(btn);
+    });
+  });
+
+  const bar = document.createElement("div");
+  bar.className = "bar";
+  const submit = document.createElement("button");
+  submit.className = "primary";
+  submit.textContent = "提交作答";
+  submit.disabled = true;
+  bar.appendChild(submit);
+  card.appendChild(bar);
+
+  submit.onclick = async () => {
+    if (card.dataset.done === "1" || card.dataset.submitting === "1" || Object.keys(picks).length !== items.length) return;
+    card.dataset.submitting = "1";
+    submit.disabled = true;
+    submit.textContent = "判分中…";
+    const answers = Object.entries(picks).map(([exerciseId, answer]) => ({ exerciseId, answer }));
+    try {
+      const resp = await fetch("/api/v2/agent/grade", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ answers })
+      });
+      const result = await resp.json();
+      const box = document.createElement("div");
+      box.className = "result";
+      if (result.errorCode) {
+        box.innerHTML = "<b>提交失败</b> " + escapeHtml(result.message || result.errorCode);
+        submit.disabled = false;
+        submit.textContent = "重新提交";
+      } else {
+        // 卡片只留"分数 + 对错"，讲解正文作为一条回答单独出现（见下方 addMsg）
+        const lines = [];
+        lines.push("<b>得分</b> " + Math.round(result.score) + " 分 <span class='tag'>🧮 工具计算</span>");
+        (result.perQuestion || []).forEach((row, i) => {
+          lines.push("<div class='pt'>" + (row.correct ? "✅" : "❌") +
+            " 第 " + (i + 1) + " 题：你选 " + escapeHtml(row.answer || "—") +
+            (row.correct ? "" : "，正确答案 <b>" + escapeHtml(row.correctAnswer) + "</b>") + "</div>");
+          // 答题卡上把正确项标绿、选错的标红
+          card.querySelectorAll('[data-q="' + CSS.escape(row.exerciseId) + '"]').forEach((el) => {
+            if (el.textContent.trim().charAt(0).toUpperCase() === row.correctAnswer) el.classList.add("ok");
+            else if (el.classList.contains("sel")) el.classList.add("bad");
+          });
+        });
+        box.innerHTML = lines.join("<br>");
+        // 解析、掌握度、计划、平台评估 → 作为一条独立回答进入对话流
+        if (result.reply) {
+          const reply = document.createElement("div");
+          reply.className = "msg agent";
+          renderRich(reply, result.reply);
+          chat.appendChild(reply);
+          chat.scrollTop = chat.scrollHeight;
+        }
+        // 交卷成功：锁死整张卡，防止反复提交反复出结果
+        card.dataset.done = "1";
+        card.querySelectorAll(".opt").forEach((el) => { el.disabled = true; el.style.cursor = "default"; });
+        submit.textContent = "已交卷";
+        submit.disabled = true;
+        loadProfile();
+      }
+      card.appendChild(box);
+    } catch (e) {
+      submit.textContent = "提交失败，重试";
+      submit.disabled = false;
+    } finally {
+      delete card.dataset.submitting;
+    }
+  };
+
+  bubble.appendChild(card);
+}
+
+// ------------------------------------------------------------------ 课程 / 知识点管理
+// 课程：可创建、可改名、可删除，也能用课表导入（见「课程表」按钮）。
+// 知识点：可批量粘贴、可从文件导入、可改名、可移出学习范围。
+// 数据来源是"用户声明"，不是我们预置——这决定了答辩时怎么讲。
+let catalogState = { courses: [], points: [], unassigned: [], course: "" };
+
+async function loadCatalog() {
+  const query = catalogState.course ? "?course=" + encodeURIComponent(catalogState.course) : "";
+  const data = await getJson("/api/v2/agent/catalog" + query);
+  if (query !== (catalogState.course ? "?course=" + encodeURIComponent(catalogState.course) : "")) return;
+  catalogState.courses = data.courses || [];
+  catalogState.points = data.points || [];
+  catalogState.unassigned = data.unassigned || [];
+  renderCourses();
+  renderPoints();
+  catalogStatus(catalogState.course ? "当前课程：" + catalogState.course : "请选择一门课程，再维护知识点。");
+}
+
+function catalogStatus(message, error = false) {
+  const status = $("catalogStatus");
+  status.textContent = message;
+  status.toggleAttribute("data-error", error);
+}
+
+async function catalogAction(button, action) {
+  if (button?.disabled) return;
+  if (button) button.disabled = true;
+  try { await action(); }
+  catch (e) { catalogStatus(e.message, true); }
+  finally { if (button) button.disabled = false; }
+}
+
+function renderCourses() {
+  const box = $("obCourses");
+  if (!catalogState.courses.length) {
+    box.innerHTML = "<div class='empty'>还没有课程。填一个课程名后点「添加课程」。</div>";
+    return;
+  }
+  box.innerHTML = catalogState.courses.map((course) =>
+    '<div class="evi" style="display:flex;align-items:center;gap:8px">' +
+    '<button class="more" style="flex:1;text-align:left" aria-pressed="' + (course.courseName === catalogState.course) + '" data-pick="' + escapeHtml(course.courseName) + '">' +
+    escapeHtml(course.courseName) + "</button>" +
+    '<span class="src">' + escapeHtml(course.examDate || "未填考试日") + " · " + escapeHtml(course.pointCount) + " 个知识点</span>" +
+    '<button class="more" data-rename-course="' + escapeHtml(course.courseName) + '">改名</button>' +
+    '<button class="more" data-del-course="' + escapeHtml(course.courseName) + '">删除</button>' +
+    "</div>").join("");
+
+  box.querySelectorAll("[data-pick]").forEach((el) => {
+    el.onclick = () => catalogAction(el, async () => {
+      const previous = catalogState.course;
+      catalogState.course = el.dataset.pick;
+      try { await loadCatalog(); } catch (e) { catalogState.course = previous; throw e; }
+    });
+  });
+  box.querySelectorAll("[data-rename-course]").forEach((el) => {
+    el.onclick = () => catalogAction(el, async () => {
+      const oldName = el.dataset.renameCourse;
+      const name = prompt("新的课程名：", oldName);
+      if (!name || name === oldName) return;
+      await getJson("/api/v2/agent/courses", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ courseName: name, oldName }),
+      });
+      if (catalogState.course === oldName) catalogState.course = name;
+      await loadCatalog(); renderStudy();
+    });
+  });
+  box.querySelectorAll("[data-del-course]").forEach((el) => {
+    el.onclick = () => catalogAction(el, async () => {
+      if (!confirm("删除课程「" + el.dataset.delCourse + "」？知识点会保留在注册表里。")) return;
+      await getJson("/api/v2/agent/courses/" + encodeURIComponent(el.dataset.delCourse),
+                  { method: "DELETE" });
+      if (catalogState.course === el.dataset.delCourse) catalogState.course = "";
+      await loadCatalog(); renderStudy();
+    });
+  });
+}
+
+function renderPoints() {
+  const box = $("obPoints");
+  const parts = [];
+
+  if (catalogState.unassigned.length) {
+    parts.push('<div class="evi"><b>未归类（' + catalogState.unassigned.length +
+      ' 条）</b><div class="src">这些来自题库，还没挂到课程下。选一门课程后可一键归入。</div></div>');
+    catalogState.unassigned.slice(0, 10).forEach((point) => {
+      parts.push('<div class="evi" style="display:flex;align-items:center;gap:8px">' +
+        "<b style='flex:1'>" + escapeHtml(point.name) + "</b>" +
+        '<span class="src">未归类</span>' +
+        (catalogState.course
+          ? '<button class="more" data-assign="' + escapeHtml(point.kpId) + '">归入「' +
+            escapeHtml(catalogState.course) + "」</button>"
+          : '<span class="src">先选课程</span>') +
+        "</div>");
+    });
+  }
+
+  if (!catalogState.points.length && !catalogState.unassigned.length) {
+    parts.push("<div class='empty'>这个课程下还没有知识点。上面填几行后点「加入学习范围」。</div>");
+  }
+
+  catalogState.points.forEach((point) => {
+    parts.push('<div class="evi" style="display:flex;align-items:center;gap:8px">' +
+      "<b style='flex:1'>" + escapeHtml(point.name) + "</b>" +
+      '<span class="src">' + (point.inScope
+        ? ("在范围内 · " + (point.assessed ? "已评估 " + Math.round(point.masteryScore) : "未评估"))
+        : "未加入") + " · " + escapeHtml(point.source || "declared") + "</span>" +
+      '<button class="more" data-rename-point="' + escapeHtml(point.kpId) + '">改名</button>' +
+      (point.inScope ? '<button class="more" data-del-point="' + escapeHtml(point.kpId) + '">移出</button>' : "") +
+      "</div>");
+  });
+
+  box.innerHTML = parts.join("");
+
+  box.querySelectorAll("[data-assign]").forEach((el) => {
+    el.onclick = () => catalogAction(el, async () => {
+      await getJson("/api/v2/agent/points/" + encodeURIComponent(el.dataset.assign), {
+        method: "PATCH", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ courseName: catalogState.course }),
+      });
+      await loadCatalog();
+    });
+  });
+  box.querySelectorAll("[data-rename-point]").forEach((el) => {
+    el.onclick = () => catalogAction(el, async () => {
+      const name = prompt("新的知识点名：");
+      if (!name) return;
+      await getJson("/api/v2/agent/points/" + encodeURIComponent(el.dataset.renamePoint), {
+        method: "PATCH", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name }),
+      });
+      await loadCatalog(); loadProfile();
+    });
+  });
+  box.querySelectorAll("[data-del-point]").forEach((el) => {
+    el.onclick = () => catalogAction(el, async () => {
+      await getJson("/api/v2/agent/points/" + encodeURIComponent(el.dataset.delPoint),
+                  { method: "DELETE" });
+      await loadCatalog(); loadProfile();
+    });
+  });
+}
+
+async function addCourse() {
+  const name = $("obCourse").value.trim();
+  if (!name) { alert("请填课程名"); return; }
+  await getJson("/api/v2/agent/courses", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ courseName: name, examDate: $("obExam").value.trim() }),
+  });
+  catalogState.course = name;
+  $("obCourse").value = ""; $("obExam").value = "";
+  await loadCatalog();
+  renderStudy();
+}
+
+async function addPoints() {
+  const names = $("obPointsText").value.split(/[\n,，;；]+/).map((s) => s.trim()).filter(Boolean);
+  if (!names.length) { alert("请至少填一个知识点"); return; }
+  if (!catalogState.course) {
+    // 知识点必须挂在课程下：没选课程就先把课程名填上并按「添加课程」
+    alert("请先在左下课程列表里选中一门课程（或先添加课程）");
+    return;
+  }
+  const data = await getJson("/api/v2/agent/points", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ courseName: catalogState.course, names }),
+  });
+  $("obPointsText").value = "";
+  $("tip").textContent = "已加入 " + data.added.length + " 个知识点（未评估）；" +
+    (data.created.length ? "新建 " + data.created.length + " 个。" : "复用了已有条目。");
+  await loadCatalog(); loadProfile();
+}
+
+function openOnboard() {
+  showDialog("onboard");
+  catalogStatus("正在加载学习范围…");
+  catalogAction(null, loadCatalog);
+}
+
+$("obAddCourse").onclick = () => catalogAction($("obAddCourse"), addCourse);
+$("obAddPoints").onclick = () => catalogAction($("obAddPoints"), addPoints);
+$("obImportFile").onclick = () => $("obFile").click();
+$("obFile").onchange = async () => {
+  const file = $("obFile").files[0];
+  if (!file) return;
+  const text = await file.text();
+  $("obPointsText").value = text.split(/\r?\n/).map((s) => s.trim()).filter(Boolean).join("\n");
+  $("obFile").value = "";
+};
+$("obClose").onclick = () => hideDialog("onboard");
+
+// ------------------------------------------------------------------ 课表 / DDL 导入
+let importKind = "schedule";
+
+function openImport(kind) {
+  importKind = kind;
+  const isSchedule = kind === "schedule";
+  $("impTitle").textContent = isSchedule ? "导入课程表" : "导入作业 / 考试 DDL";
+  $("impHint").textContent = isSchedule
+    ? "每行一门课（可直接粘贴课表列表），或选一张课表截图由模型识别。"
+    : "每行一条，格式：课程 事项 截止日期。例如：数据结构 作业3 2026-12-01";
+  $("impText").placeholder = isSchedule
+    ? "数据结构\n计算机网络\n概率论"
+    : "数据结构 作业3 2026-12-01\n计算机网络 实验报告 2026-12-10\n概率论 期末考试 2026-12-25";
+  $("impFileRow").style.display = isSchedule ? "block" : "none";
+  $("impText").value = "";
+  $("impFile").value = "";
+  showDialog("importModal");
+}
+
+async function saveImport() {
+  if ($("impSave").disabled) return;
+  const kind = importKind;
+  const lines = $("impText").value.split("\n").map((s) => s.trim()).filter(Boolean);
+  const file = $("impFile").files[0];
+  $("impSave").disabled = true;
+  $("impSave").textContent = "导入中…";
+  try {
+    let resp;
+    if (!lines.length && !(kind === "schedule" && file)) throw new Error("请填写内容或选择课表截图");
+    if (kind === "schedule" && file) {
+      const imageBase64 = await imageToBase64(file);
+      resp = await fetch("/api/v2/agent/schedule", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ imageBase64 }),
+      });
+    } else if (kind === "schedule") {
+      resp = await fetch("/api/v2/agent/schedule", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ courses: lines }),
+      });
+    } else {
+      resp = await fetch("/api/v2/agent/deadlines", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: $("impText").value }),
+      });
+    }
+    const data = await resp.json();
+    if (!resp.ok || data.errorCode) throw new Error(data.message || data.errorCode || "HTTP " + resp.status);
+
+    if (kind === importKind) hideDialog("importModal");
+    if (kind === "schedule") {
+      $("tip").textContent = "已导入 " + data.saved + " 门课程。";
+    } else {
+      $("tip").textContent = "已导入 " + data.saved + " 条 DDL" +
+        ((data.skipped || []).length ? "（" + data.skipped.length + " 行没识别到日期）" : "") + "。";
+    }
+    renderStudy();
+  } catch (e) {
+    alert("导入失败：" + e.message);
+  } finally {
+    $("impSave").disabled = false;
+    $("impSave").textContent = "导入";
+  }
+}
+
+async function renderStudy() {
+  try {
+    const data = await getJson("/api/v2/agent/study");
+    const courses = (data.courses || []).length;
+    const deadlines = data.deadlines || [];
+    if (!courses && !deadlines.length) {
+      $("study").innerHTML = '<p class="empty">添加课表和作业后，可以在这里查看最近截止。</p>';
+      return;
+    }
+    const parts = [];
+    if (courses) parts.push('<p class="study-count">已录入 ' + courses + ' 门课程</p>');
+    if (deadlines.length) {
+      const upcoming = deadlines.filter(d => d.daysLeft == null || d.daysLeft >= 0);
+      const urgent = upcoming.filter(d => d.daysLeft != null && d.daysLeft <= 3);
+      parts.push('<ul class="deadline-list">' + (upcoming.length ? upcoming : deadlines).slice(0, 3).map((d) => {
+        const days = d.daysLeft;
+        const label = days == null ? "" : (days < 0 ? "已过期" : days === 0 ? "今天截止" : days + " 天后");
+        const style = (days != null && days >= 0 && days <= 3) ? ' class="urgent"' : "";
+        return '<li><span>' + escapeHtml(d.title) + '</span><span' + style + '>' + escapeHtml((d.dueDate || "").slice(5)) + ' ' + label + '</span></li>';
+      }).join("") + '</ul>');
+      if (urgent.length) {
+        parts.push("<span style='color:#dc2626'><b>优先处理</b> " + urgent.length +
+                   " 项 3 天内截止</span>");
+      }
+    }
+    $("study").innerHTML = parts.join("");
+  } catch (e) { $("study").textContent = "课程与截止暂不可读取，可刷新后重试。"; }
+}
+
+$("btnSchedule").onclick = () => openImport("schedule");
+$("btnDeadline").onclick = () => openImport("deadlines");
+$("studyDeadline").onclick = () => openImport("deadlines");
+$("impClose").onclick = () => hideDialog("importModal");
+$("impSave").onclick = saveImport;
+
+// ------------------------------------------------------------------ 错题本
+async function openWrongbook() {
+  const list = $("wrongList");
+  list.innerHTML = "<div class='empty'>加载中…</div>";
+  showDialog("wrongModal");
+  try {
+    const data = await getJson("/api/v2/agent/wrongbook");
+    const items = data.items || [];
+    if (!items.length) {
+      list.innerHTML = "<div class='empty'>还没有错题。做完一组练习、答错的题会自动记录。</div>";
+      return;
+    }
+    list.innerHTML = items.map((row, i) =>
+      '<div class="evi" data-i="' + i + '">' +
+      '<div><b>' + (i + 1) + ". " + escapeHtml(row.stem) + "</b></div>" +
+      '<div class="src">' + escapeHtml(row.knowledgePointName || row.knowledgePointId) +
+      " · 错 " + escapeHtml(row.wrongCount) + " 次" +
+      (row.myAnswer ? " · 你选了 " + escapeHtml(row.myAnswer) : "") +
+      (row.answerKey ? " · 正确答案 " + escapeHtml(row.answerKey) : "") + "</div>" +
+      (row.explanation ? '<div class="src" style="margin-top:4px">解析：' + escapeHtml(row.explanation) + "</div>" : "") +
+      '<div style="margin-top:6px"><button class="more" data-del="' + escapeHtml(row.exerciseId) + '">移出错题本</button></div>' +
+      "</div>").join("");
+    list.querySelectorAll("[data-del]").forEach((btn) => {
+      btn.onclick = async () => {
+        btn.disabled = true;
+        try {
+          await getJson("/api/v2/agent/wrongbook/" + encodeURIComponent(btn.dataset.del), { method: "DELETE" });
+          if ($("wrongModal").classList.contains("open")) openWrongbook();
+        } catch (e) { btn.textContent = "移出失败：" + e.message; btn.disabled = false; }
+      };
+    });
+  } catch (e) {
+    list.innerHTML = "<div class='empty'>加载失败：" + escapeHtml(e.message) + "</div>";
+  }
+}
+
+$("wrongChip").onclick = openWrongbook;
+$("wrongClose").onclick = () => hideDialog("wrongModal");
+
+$("profileChip").onclick = showProfileOverview;
+$("scopeChip").onclick = openOnboard;
+if ($("welcomeScope")) $("welcomeScope").onclick = openOnboard;
+document.querySelectorAll("[data-q]").forEach((el) => {
+  el.onclick = () => { $("input").value = el.dataset.q; send(); };
+});
+$("modalClose").onclick = closeModal;
+$("modal").addEventListener("click", (e) => { if (e.target.id === "modal") closeModal(); });
+
+$("messageForm").onsubmit = event => {
+  event.preventDefault();
+  send();
+};
+$("btnUpload").onclick = () => $("fileInput").click();
+$("fileInput").onchange = upload;
+$("btnPhoto").onclick = () => $("photoInput").click();
+$("photoInput").onchange = analyzePhoto;
+refreshRuntime();
+loadProfile();
+renderStudy();
+</script>
+</body>
+</html>
+

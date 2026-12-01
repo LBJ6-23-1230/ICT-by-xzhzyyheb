@@ -1,0 +1,4 @@
+2026-11-15  Edge desktop 1440×900 and mobile 390×844
+Passed actual local Flask: course creation, point creation, deadline import, lecture slicing with Markdown upload, missing runtime response, two-question submission through actual MCP logic (one correct out of two = 50), wrongbook write.
+Passed injected error scenarios: refused save preserves input, empty file rejection, HTTP 503, absent terminal event, duplicate terminal event; verified modal focus trap/Escape and mobile without horizontal scroll.
+Question records are synthetic pre-seeded fixtures, not a current cloud generation run. Chat envelopes for error branches and fixture activation are intercepted by the test. No cloud secrets or real user data are required.

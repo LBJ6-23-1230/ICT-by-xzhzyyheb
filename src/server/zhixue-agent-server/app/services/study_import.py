@@ -56,9 +56,13 @@ def recognize_schedule(image_base64: str) -> dict:
 
     from app.agent import chat_llm
 
-    if not chat_llm.llm_ready():
-        return {"ok": False, "error_code": "LLM_NOT_CONFIGURED",
-                "message": "识别课表需要配置 DASHSCOPE_API_KEY"}
+    # 注意：这里要判"视觉模型"就绪，不是文本模型。
+    # 两者可以来自不同供应商（文本走 MaaS、图像走百炼），
+    # 用 llm_ready() 判会出现"文本模型在、实际调用却没视觉能力"的假通过。
+    if not chat_llm.vision_ready():
+        return {"ok": False, "error_code": "VISION_NOT_CONFIGURED",
+                "message": "识别课表截图需要视觉模型：请配置 LLM_VL_BASE_URL / LLM_VL_API_KEY / LLM_VL_MODEL，"
+                           "或改用文本粘贴课程名导入。"}
     try:
         response = chat_llm._call_llm_with_image(  # noqa: SLF001
             "你是课表截图识别助手。只提取图片中真实可见的课程，不得补造。"

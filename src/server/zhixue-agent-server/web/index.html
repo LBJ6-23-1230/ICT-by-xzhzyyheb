@@ -1,253 +1,513 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>知序方舟 · 复习工作台</title>
+<title>知序方舟 · 学习工作台</title>
 <style>
   :root {
-    --bg:#f0efe9; --card:#fffefa; --line:#dcded5; --text:#182b26; --muted:#515e56;
-    --brand:#1e5947; --ok:#20634c; --warn:#8c4a21; --err:#aa3326;
+    color-scheme: light;
+    --bg: #f5f6f8;
+    --card: #fff;
+    --rail: #edf0f4;
+    --line: #dbe0e8;
+    --text: #202938;
+    --muted: #536071;
+    --brand: #31568b;
+    --accent: #e9f0fa;
+    --ok: #236049;
+    --warn: #82471f;
+    --err: #9d3028;
+    --serif: "Noto Serif SC", "Songti SC", STSong, SimSun, serif;
   }
-  * { box-sizing:border-box; }
-  body { margin:0; color:var(--text); background:var(--bg); font:15px/1.55 "Segoe UI","Microsoft YaHei",sans-serif; }
-  button,input,textarea { font:inherit; color:inherit; }
-  button { cursor:pointer; border:1px solid var(--line); background:var(--card); border-radius:8px; padding:9px 13px; }
-  button:hover { border-color:var(--brand); }
-  button:disabled { opacity:.6; cursor:not-allowed; }
-  :focus-visible { outline:3px solid #ae5a30; outline-offset:3px; }
-  button.primary { background:var(--brand); color:#fff; border-color:var(--brand); font-weight:650; }
-  header { border-bottom:1px solid var(--line); background:var(--card); }
-  .masthead { max-width:1510px; margin:auto; padding:14px 30px; display:flex; flex-wrap:wrap; gap:16px; align-items:center; justify-content:space-between; }
-  .brand { display:flex; align-items:center; gap:12px; }
-  .logo { display:grid; place-items:center; width:42px; height:42px; border-radius:6px 14px 6px 6px; background:var(--brand); color:#fff; font:700 24px "STSong","SimSun",serif; }
-  .name { font-size:20px; font-weight:750; line-height:1.1; }
-  .sub { font-size:12px; color:var(--muted); margin-top:4px; }
-  .header-actions,.runtime-status,.toolbar,.row,.bar,.sugs { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
-  .runtime-status { font-size:12px; color:var(--muted); }
-  .badge { display:inline-flex; align-items:center; gap:6px; font-size:12px; font-weight:650; border-radius:20px; padding:4px 9px; background:#edece5; }
-  .badge.cloud::before,.badge.local::before { content:""; width:7px; height:7px; border-radius:50%; background:currentColor; }
-  .badge.cloud { color:var(--ok); background:#e4eee6; }
-  .badge.local,.local-tag { color:var(--warn); background:#f8ecdf; }
-  main { width:100%; max-width:1510px; margin:auto; display:grid; grid-template-columns:minmax(0,1fr) minmax(305px,350px); gap:24px; padding:24px 30px 32px; align-items:start; }
-  .panel { min-width:0; background:var(--card); border:1px solid var(--line); border-radius:16px; overflow:hidden; }
-  .desk { display:flex; flex-direction:column; min-height:clamp(540px, calc(100dvh - 125px), 836px); }
-  .panel-header { padding:16px 22px; border-bottom:1px solid var(--line); display:flex; align-items:center; flex-wrap:wrap; justify-content:space-between; gap:10px; }
-  .panel h2 { font-size:17px; margin:0; }
-  .toolbar button { background:transparent; font-size:13px; min-height:36px; padding:6px 9px; }
-  .body { padding:16px 20px; min-width:0; overflow-wrap:anywhere; }
-  #chat { flex:1; min-height:350px; max-height:calc(100dvh - 260px); overflow:auto; padding:22px; }
-  .welcome { display:grid; gap:18px; }
-  .hero { position:relative; isolation:isolate; overflow:hidden; padding:28px 28px 26px; min-height:178px; border-radius:12px; background:#193c31; color:#fffaf0; }
-  .hero::before,.hero::after { content:""; position:absolute; z-index:-1; border:1px solid #6e947c; width:240px; height:275px; border-radius:45% 50% 10% 0; right:-65px; bottom:-165px; transform:rotate(-27deg); }
-  .hero::after { right:-35px; bottom:-185px; transform:rotate(-42deg); box-shadow:0 0 0 12px #315648,0 0 0 26px #284c3f; }
-  .hero .overline { font-size:13px; color:#c7dbca; letter-spacing:.11em; }
-  .hero h3 { margin:8px 0 7px; font:700 clamp(30px,4vw,49px)/1.2 "STSong","SimSun",serif; letter-spacing:-.02em; }
-  .hero p { position:relative; margin:0; color:#e0ebe1; }
-  .task-menu { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px; }
-  .task-menu button { position:relative; text-align:left; min-height:90px; padding:14px 28px 14px 13px; }
-  .task-menu button:hover { background:#eaf1e7; }
-  .task-menu strong,.task-menu small { display:block; }
-  .task-menu strong { font-size:15px; }
-  .task-menu small { color:var(--muted); font-size:12px; margin-top:4px; }
-  .task-menu button::after { content:"↗"; position:absolute; top:13px; right:12px; color:var(--brand); }
-  #welcomeScope { justify-self:start; padding:6px 0; color:var(--brand); border:none; background:transparent; text-decoration:underline; text-underline-offset:4px; }
-  .composer { padding:14px 22px 12px; border-top:1px solid var(--line); background:#f9f9f3; }
-  .row { flex-wrap:nowrap; }
-  input:not([type=file]), textarea { min-width:0; padding:10px 12px; border:1px solid #c8d1c7; border-radius:8px; background:#fff; }
-  input[type=text],#obCourse { flex:1; }
-  .tip { font-size:12px; color:var(--muted); margin-top:7px; overflow-wrap:anywhere; }
-  .side { display:grid; gap:16px; }
-  .side .body { padding-top:12px; }
-  .legend { display:flex; flex-wrap:wrap; gap:7px 12px; font-size:12px; color:var(--muted); padding-bottom:10px; border-bottom:1px solid var(--line); }
-  .legend span { display:inline-flex; align-items:center; gap:5px; }
-  .legend i,.step .dot { width:8px; height:8px; background:#8b948d; border-radius:50%; flex:none; }
-  .legend i { display:inline-block; }
-  #timeline { max-height:330px; overflow:auto; }
-  .step { display:flex; gap:10px; align-items:flex-start; padding:10px 0; border-bottom:1px dashed var(--line); font-size:14px; }
-  .step:last-child,.evi:last-child { border-bottom:0; }
-  .step .dot { margin-top:7px; }
-  .step.run .dot { background:#3f6888; }
-  .step.agent .dot { background:var(--ok); }
-  .step.tool .dot { background:var(--warn); }
-  .step.err .dot { background:var(--err); }
-  .step .meta,.src,.empty { color:var(--muted); font-size:13px; }
-  .empty { margin:10px 0 0; }
-  .study-count { font-weight:700; margin:0 0 8px; }
-  .deadline-list { list-style:none; margin:0; padding:0; }
-  .deadline-list li { display:flex; justify-content:space-between; flex-wrap:wrap; gap:4px 10px; padding:8px 0; border-top:1px solid var(--line); }
-  .deadline-list .urgent { color:var(--warn); font-weight:650; }
-  .catalog-status { color:var(--muted); font-size:13px; margin:0 0 8px; }
-  .catalog-status[data-error] { color:var(--err); }
-  .modal .evi { flex-wrap:wrap; }
-  .active-run { display:inline-block; color:var(--brand); font-size:13px; margin-bottom:6px; }
-  .evi,.modal .kv { padding:9px 0; border-bottom:1px dashed var(--line); font-size:14px; }
-  code { overflow-wrap:anywhere; background:#edece5; padding:2px 4px; border-radius:4px; font-size:12px; }
-  .msg { margin:0 0 12px; padding:12px 15px; border-radius:10px; white-space:pre-wrap; overflow-wrap:anywhere; }
-  .msg.user { background:#dceade; width:fit-content; max-width:90%; margin-left:auto; border-bottom-right-radius:2px; }
-  .msg.agent { background:#f4f4ed; border:1px solid var(--line); border-bottom-left-radius:2px; }
-  .msg.agent:empty { display:none; }
-  .quiz,.fold { margin-top:10px; border:1px solid var(--line); padding:12px; border-radius:10px; background:var(--card); }
-  .quiz .q { margin:8px 0; font-weight:650; }
-  .quiz .opt { display:block; width:100%; margin:6px 0; text-align:left; }
-  .quiz .opt.sel { border-color:var(--brand); background:#e8f0e7; }
-  .quiz .opt.ok { border-color:var(--ok); background:#e4eee6; }
-  .quiz .opt.bad { border-color:var(--err); background:#fbeae5; }
-  .quiz .result { margin-top:10px; padding:10px; background:#f4f4ed; border-radius:8px; }
-  .quiz .expl { padding:6px 10px; background:var(--card); border-left:2px solid var(--brand); }
-  .more { color:var(--brand); font-size:13px; padding:5px 8px; }
-  .foot { display:flex; flex-wrap:wrap; gap:6px; margin-top:10px; padding-top:10px; border-top:1px dashed var(--line); }
-  .foot button { font-size:13px; padding:5px 9px; }
-  .fold .item { display:block; width:100%; text-align:left; margin-bottom:6px; }
-  .fold .item:last-child { margin-bottom:0; }
-  .modal { position:fixed; inset:0; z-index:10; display:none; place-items:center; padding:18px; background:#13261f80; }
-  .modal.open { display:grid; }
-  .modal .box { padding:18px 20px; width:min(700px,100%); max-height:85dvh; overflow:auto; background:var(--card); border:1px solid var(--line); border-radius:14px; overflow-wrap:anywhere; }
-  .modal h3 { margin:0 0 12px; font-size:21px; }
-  .modal .close { float:right; padding:0; line-height:34px; width:34px; font-size:21px; }
-  @media (max-width:900px) {
-    .masthead { padding:12px 18px; }
-    main { grid-template-columns:minmax(0,1fr); padding:16px 18px; gap:14px; }
-    .desk { min-height:0; }
-    .side { grid-template-columns:1fr 1fr; gap:12px; }
-    #chat { min-height:320px; max-height:65dvh; }
+  * { box-sizing: border-box; }
+  body { margin: 0; color: var(--text); background: var(--bg); font: 1rem/1.55 "Segoe UI", "Microsoft YaHei", system-ui, sans-serif; }
+  button, input, select, textarea { font: inherit; color: inherit; }
+  button { cursor: pointer; border: 1px solid var(--line); background: var(--card); border-radius: 7px; padding: 8px 12px; }
+  button:hover, summary:hover { border-color: var(--brand); }
+  button:disabled { opacity: .6; cursor: not-allowed; }
+  :focus-visible { outline: 3px solid #275cac; outline-offset: 3px; }
+  button.primary { background: var(--brand); color: #fff; border-color: var(--brand); font-weight: 650; }
+  button.primary:hover:not(:disabled) { background: #244571; }
+
+  .app-shell { display: grid; grid-template-columns: 194px minmax(0, 1fr); min-height: 100dvh; }
+  .rail { background: var(--rail); border-right: 1px solid var(--line); padding: 33px 18px; }
+  .brand { display: flex; align-items: center; gap: 11px; margin: 0 4px 32px; }
+  .logo { position: relative; display: grid; place-items: center; flex: none; width: 42px; aspect-ratio: 1; border-radius: 8px; background: var(--brand); color: #f9f6e9; font: 700 24px/1 var(--serif); }
+  .logo::after { position: absolute; inset: 5px; border: 1px solid #a1b5a6; border-radius: 4px; content: ""; }
+  .name { font: 700 1.3rem/1.16 var(--serif); }
+  .sub { margin-top: 4px; color: var(--muted); font-size: .76rem; }
+  .rail-group + .rail-group { border-top: 1px solid var(--line); margin-top: 18px; padding-top: 15px; }
+  .rail-label { margin: 0 0 5px 12px; color: var(--muted); font-size: .75rem; }
+  .rail-group button { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 43px; border-color: transparent; background: transparent; text-align: left; font-size: .89rem; }
+  .rail-group button:hover, .rail-group button:focus-visible { background: var(--card); }
+  .rail-icon { flex: 0 0 1.2em; color: var(--brand); text-align: center; font: 1.06em/1 "Segoe UI Symbol", sans-serif; }
+
+  main { width: min(100%, 1270px); margin-inline: auto; padding: 26px clamp(22px, 3.25vw, 50px) 38px; }
+  .page-heading, .panel-header, .row, .bar, .sugs { display: flex; align-items: center; gap: 9px; }
+  .page-heading { justify-content: space-between; align-items: flex-end; gap: 14px; margin-bottom: 19px; }
+  .page-heading time { display: block; color: var(--muted); font-size: .83rem; }
+  .runtime-status { align-self: flex-start; padding-top: 3px; }
+  .badge { display: inline-flex; align-items: center; gap: 6px; border-radius: 5px; padding: 4px 8px; background: var(--rail); font-size: .77rem; font-weight: 650; }
+  .badge.cloud::before, .badge.local::before { width: 7px; height: 7px; border-radius: 50%; background: currentColor; content: ""; }
+  .badge.cloud { color: var(--ok); background: #e2eee4; }
+  .badge.local, .local-tag { color: var(--warn); background: #f5eadd; }
+
+
+  .workspace { display: grid; grid-template-columns: minmax(0, 2.02fr) minmax(240px, 1fr); align-items: start; gap: 22px; }
+  .desk, .side { display: grid; gap: 14px; min-width: 0; }
+  .panel { min-width: 0; background: var(--card); border: 1px solid var(--line); border-radius: 10px; }
+  .panel-header { justify-content: space-between; flex-wrap: wrap; padding: 14px 16px; border-bottom: 1px solid var(--line); }
+  .panel h2 { margin: 0; font-size: 1rem; }
+  .body { min-width: 0; padding: 14px 16px; overflow-wrap: anywhere; }
+  .task-menu { display: grid; padding: 0 15px; }
+  .task-menu button { display: grid; grid-template-columns: 2rem minmax(0,1fr) auto; gap: 11px; align-items: center; min-height: 60px; padding: 8px 3px; text-align: left; border: 0; border-radius: 0; background: transparent; }
+  .task-menu button + button { border-top: 1px solid var(--line); }
+  .task-menu button:hover { background: #eef3fa; }
+  .task-icon { display: grid; place-items: center; width: 2rem; height: 2rem; border-radius: 5px; background: var(--accent); color: var(--brand); font: 700 .95rem/1 var(--serif); }
+  .task-menu strong, .task-menu small { display: block; }
+  .task-menu strong { font-size: .94rem; }
+  .task-menu small { color: var(--muted); font-size: .81rem; }
+  .task-arrow { color: var(--brand); padding: 0 5px; }
+
+  #chat { max-height: clamp(245px, 48dvh, 560px); overflow: auto; padding: 15px 16px 5px; }
+  #chat:empty { padding: 0; }
+  .composer { padding: 12px 16px; }
+  .composer .row { align-items: stretch; }
+  .row, .bar, .sugs { flex-wrap: wrap; }
+  input:not([type=file]), select, textarea { min-width: 0; padding: 9px 11px; border: 1px solid #9aa8b9; border-radius: 7px; background: var(--card); }
+  input[type=text], #obCourse { flex: 1 1 8rem; }
+  .tip { color: var(--muted); font-size: .81rem; overflow-wrap: anywhere; }
+  .tip:not(:empty) { margin-top: 7px; }
+  .more { color: var(--brand); font-size: .82rem; padding: 5px 8px; }
+  .panel-header .more { background: transparent; border-color: transparent; padding-inline: 5px; }
+  .panel-header .more:hover { text-decoration: underline; text-underline-offset: 3px; }
+
+  .study-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; }
+  .empty { margin: 0; }
+  .study-actions, .deadline-list { margin-top: 10px; }
+  .deadline-list { list-style: none; padding: 0; margin-bottom: 0; }
+  .deadline-list li { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 3px 8px; padding: 8px 0; border-top: 1px solid var(--line); }
+  .deadline-list li span:last-child { color: var(--muted); font-size: .8rem; }
+  .deadline-list li span.urgent, .study-urgent { color: var(--warn); font-weight: 650; }
+
+  .trace summary { display: flex; align-items: center; gap: 8px; min-height: 52px; border: 1px solid transparent; border-radius: 9px; padding: 11px 15px; cursor: pointer; list-style: none; font-weight: 650; }
+  .trace summary::-webkit-details-marker { display: none; }
+  .trace summary::after { flex: none; width: .48em; height: .48em; border: solid var(--brand); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); content: ""; }
+  .trace[open] summary::after { transform: rotate(225deg); }
+  .trace-count { margin-left: auto; color: var(--muted); font-size: .75rem; font-weight: 500; text-align: right; }
+  .trace .body { border-top: 1px solid var(--line); }
+  .trace h3 { margin: 15px 0 4px; font-size: .89rem; }
+  #runtime:not(:empty) { margin-top: 5px; }
+  #timeline { max-height: 310px; overflow: auto; }
+  .step { display: flex; align-items: flex-start; gap: 9px; padding: 9px 0; border-bottom: 1px solid var(--line); font-size: .87rem; }
+  .step:last-child, .evi:last-child { border-bottom: 0; }
+  .step .dot { width: 8px; height: 8px; margin-top: 7px; border-radius: 50%; background: #75837b; flex: none; }
+  .step.run .dot { background: #3f6888; }
+  .step.agent .dot { background: var(--ok); }
+  .step.tool .dot { background: var(--warn); }
+  .step.err .dot { background: var(--err); }
+  .step .meta, .src, .empty, .catalog-status { color: var(--muted); font-size: .83rem; }
+  .catalog-status { margin: 0 0 8px; }
+  .catalog-status[data-error] { color: var(--err); }
+  .active-run { display: inline-block; color: var(--brand); font-size: .83rem; margin-bottom: 6px; }
+  .evi, .modal .kv { padding: 9px 0; border-bottom: 1px solid var(--line); font-size: .88rem; }
+  code { overflow-wrap: anywhere; background: var(--rail); padding: 2px 4px; border-radius: 4px; font-size: .76rem; }
+  .msg { margin: 0 0 12px; padding: 10px 13px; border-radius: 8px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .msg.user { background: var(--accent); width: fit-content; max-width: 90%; margin-left: auto; border-bottom-right-radius: 2px; }
+  .msg.agent { background: #f4f6fa; border: 1px solid var(--line); border-bottom-left-radius: 2px; }
+  .msg.agent:empty { display: none; }
+  .quiz, .fold { margin-top: 10px; border: 1px solid var(--line); padding: 12px; border-radius: 8px; background: var(--card); }
+  .quiz .q { margin: 8px 0; font-weight: 650; }
+  .quiz .opt { display: block; width: 100%; margin: 6px 0; text-align: left; }
+  .quiz .opt.sel, .quiz .opt.ok { border-color: var(--ok); background: var(--accent); }
+  .quiz .opt.bad { border-color: var(--err); background: #fbeae5; }
+  .quiz .result { margin-top: 10px; padding: 10px; background: var(--rail); border-radius: 6px; }
+  .quiz .expl { padding: 6px 10px; background: var(--card); border-left: 2px solid var(--brand); }
+  .foot { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
+  .foot button { font-size: .82rem; padding: 5px 9px; }
+  .fold .item { display: block; width: 100%; text-align: left; margin-bottom: 6px; }
+  .fold .item:last-child { margin-bottom: 0; }
+  .modal { position: fixed; inset: 0; z-index: 10; display: none; place-items: center; padding: 15px; background: #20251cbc; }
+  .modal.open { display: grid; }
+  .modal .box { padding: 18px 20px; width: min(700px,100%); max-height: 85dvh; overflow: auto; background: var(--card); border: 1px solid var(--line); border-radius: 12px; overflow-wrap: anywhere; }
+  .modal h3 { margin: 0 0 12px; font-size: 1.25rem; }
+  .modal .close { float: right; padding: 0; line-height: 36px; width: 38px; margin-left: 10px; font-size: 1.25rem; }
+  .modal input[type=file] { max-width: 100%; }
+
+  @media (max-width: 1050px) {
+    .app-shell { grid-template-columns: 180px minmax(0, 1fr); }
+    .rail { padding-inline: 12px; }
+    main { padding-inline: 24px; }
+    .workspace { gap: 14px; }
   }
-  @media (max-width:580px) {
-    main { padding:12px; }
-    .masthead,.panel-header,.composer,#chat { padding:12px; }
-    .masthead { gap:10px; }
-    .task-menu,.side { grid-template-columns:minmax(0,1fr); }
-    .task-menu button { min-height:57px; padding-block:8px; }
-    .hero { padding:18px; min-height:0; }
-    #chat { max-height:none; min-height:0; }
-    #chat:has(.msg) { max-height:62dvh; min-height:240px; }
-    .toolbar button,.header-actions button { min-height:42px; }
-    .modal .row { flex-wrap:wrap; }
+  @media (max-width: 820px) {
+    .app-shell { display: block; }
+    .rail { border-right: 0; border-bottom: 1px solid var(--line); padding: 12px 20px 9px; }
+    .brand { margin: 0 0 7px; }
+    .rail nav { display: flex; align-items: flex-start; flex-wrap: wrap; gap: 0 12px; }
+    .rail-group { display: flex; flex-wrap: wrap; gap: 0 2px; }
+    .rail-group + .rail-group { border-top: 0; margin: 0; padding: 0; }
+    .rail-label { display: none; }
+    .rail-group button { justify-content: center; width: auto; }
+    main { padding-top: 18px; }
   }
+  @media (max-width: 620px) {
+    main { padding: 16px 14px 30px; }
+    .rail { padding-inline: 14px; }
+    .rail-group button { gap: 4px; padding-inline: 6px; min-height: 43px; font-size: .8rem; }
+    .brand .logo { width: 36px; font-size: 21px; }
+    .brand .sub { display: none; }
+    .page-heading { margin-bottom: 14px; }
+    .workspace { grid-template-columns: minmax(0, 1fr); }
+    .panel-header, .body, .composer, #chat { padding-inline: 13px; }
+    .study-actions button, .panel-header .more, .modal .close { min-height: 42px; }
+  }
+
+  .page-heading { align-items: center; margin-bottom: 20px; }
+  h1 { margin: 4px 0 0; font: 720 clamp(1.85rem, 3vw, 2.5rem)/1.2 "Segoe UI", "Microsoft YaHei", system-ui, sans-serif; letter-spacing: -.035em; }
+  .runtime-status { display: flex; justify-content: end; flex-wrap: wrap; gap: 6px; }
+  .summary-strip { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 0 0 19px; padding: 0; overflow: hidden; }
+  .summary-strip > div { display: flex; flex-direction: column; gap: 4px; min-width: 0; padding: 12px 16px; }
+  .summary-strip > div + div { border-left: 1px solid var(--line); }
+  .summary-strip dt { color: var(--muted); font-size: .81rem; }
+  .summary-strip dd { margin: 0; font-size: 1.28rem; font-weight: 700; line-height: 1.2; font-variant-numeric: tabular-nums; }
+
+  .plan-panel { border-top: 3px solid var(--brand); }
+  .plan-controls { display: grid; grid-template-columns: minmax(0, 1fr) minmax(84px, 118px) auto; align-items: end; gap: 8px; }
+  .plan-controls label { display: grid; gap: 4px; min-width: 0; color: var(--muted); font-size: .81rem; }
+  .plan-controls input, .plan-controls select { min-width: 0; width: 100%; height: 42px; font-size: .94rem; color: var(--text); }
+  .plan-controls button { min-height: 42px; }
+  .plan-status:not(:empty) { margin: 8px 0 0; }
+  .record-list { list-style: none; margin: 0; padding: 0; }
+  .record-list li { border-top: 1px solid var(--line); }
+  .record-list li:first-child { border-top: 0; }
+  .record-row, .record-button { display: flex; justify-content: space-between; align-items: baseline; gap: 7px 10px; padding: 8px 0; }
+  .record-row > span:first-child, .record-button > span:first-child { min-width: 0; overflow-wrap: anywhere; }
+  .record-list .record-button { width: 100%; background: transparent; border: 0; border-radius: 4px; text-align: left; }
+  .record-list .record-button:hover { background: var(--accent); }
+  .record-row .src, .record-button .src { flex: none; }
+  .plan-content { margin-top: 12px; }
+  .plan-content > .src { margin: 0 0 6px; }
+  .plan-content .record-list { margin-bottom: 6px; }
+  .plan-content details { border-top: 1px solid var(--line); padding-top: 7px; }
+  .plan-content summary { cursor: pointer; color: var(--brand); font-size: .84rem; }
+  .plan-content details p { margin: 7px 0 0; }
+  .panel h3 { font-size: .9rem; margin: 10px 0 4px; }
+  .workflow-list { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 12px; padding: 0; list-style: none; }
+  .workflow-list li { padding: 4px 7px; border: 1px solid var(--line); border-radius: 4px; color: var(--muted); font-size: .8rem; }
+  .workflow-list [data-hit] { background: var(--accent); border-color: var(--brand); color: var(--brand); font-weight: 650; }
+  .document-chunk { white-space: pre-wrap; }
+  #courseLibrary > .src { margin: 0 0 4px; }
+  #courseLibrary .record-button { min-height: 42px; }
+  #chat:has(.quiz) { max-height: clamp(340px, 60dvh, 660px); }
+  @media (max-width: 740px) {
+    .plan-controls { grid-template-columns: minmax(0, 1fr) 6rem; }
+    .plan-controls button { grid-column: 1 / -1; justify-self: start; }
+  }
+  @media (max-width: 620px) {
+    .summary-strip > div { padding: 10px 8px; gap: 5px; }
+    .summary-strip dt { font-size: .74rem; }
+    .summary-strip dd { font-size: 1.09rem; }
+    .runtime-status { gap: 4px; }
+    .runtime-status .badge { font-size: .7rem; }
+  }
+
 </style>
-<link rel="stylesheet" href="/static/review-workbench.css" />
+<link rel="stylesheet" href="/static/ark-desktop.css" />
 </head>
 <body>
-<header>
-  <div class="masthead">
-    <div class="brand">
-      <div class="logo" aria-hidden="true">序</div>
-      <div><div class="name">知序方舟</div><div class="sub">大学生复习规划智能体</div></div>
-    </div>
-    <div class="runtime-status" role="status">
-      <span id="badge" class="badge">连接中…</span>
-      <span id="runtime"></span>
-    </div>
-    <nav class="header-actions" aria-label="学习资料与记录">
-      <button id="reportChip">学习记录</button>
-      <button id="profileChip">学情</button>
-      <button id="scopeChip">学习范围</button>
-      <button id="wrongChip">错题本</button>
-    </nav>
-  </div>
-</header>
-
-<main>
-  <div class="work-column">
-  <section class="panel today-panel" aria-labelledby="todayTitle">
-    <div class="today-heading">
-      <div><span id="todayDate"></span><h1 id="todayTitle">今日复习</h1></div>
-      <div id="todayBudget">正在读取可用时间…</div>
-    </div>
-    <div class="today-controls">
-      <label for="activeCourse">当前课程</label>
-      <select id="activeCourse"><option value="">选择课程</option></select>
-      <button id="editContext" type="button">目标与时间</button>
-      <button id="startQuiz" class="primary" type="button">课程短测</button>
-    </div>
-    <div class="today-content">
-      <p id="activeGoal"></p>
-      <section id="reviewSurface" aria-live="polite"></section>
-      <div class="task-heading"><h2>今日待办</h2><button id="refreshReview" class="more" type="button">复核计划</button></div>
-      <div id="todayTasks"></div>
-      <p id="workStatus" class="catalog-status" role="status"></p>
-    </div>
-  </section>
-  <section class="panel desk" aria-labelledby="deskTitle">
-    <div class="panel-header">
-      <h2 id="deskTitle">学习对话</h2>
-      <div class="toolbar">
-        <button id="btnUpload">上传讲义</button>
-        <button id="btnPhoto">拍错题</button>
-        <button id="btnSchedule">课程表</button>
-        <button id="btnDeadline">作业截止</button>
-        <input type="file" id="fileInput" accept=".pdf,.docx,.doc,.md,.txt,.pptx,.xlsx,.csv" hidden />
-        <input type="file" id="photoInput" accept="image/*" hidden />
-      </div>
-    </div>
-    <div class="body" id="chat" role="log" aria-label="学习对话">
-      <div class="welcome" id="welcome">
-        <p class="chat-prompt">想从哪门课开始复习？</p>
-        <div class="bar">
-          <button data-q="根据我的作答记录，哪些知识点需要优先复习？">分析薄弱点</button>
-          <button data-q="按我已经确认的可用时间，解释今天的学习安排。">解释今日安排</button>
-          <button id="welcomeScope">设置学习范围</button>
-        </div>
-      </div>
-    </div>
-    <form class="composer" id="messageForm">
-      <div class="row">
-        <input type="text" id="input" aria-label="学习问题" placeholder="例如：我今晚只有 60 分钟，怎么安排？" />
-        <button class="primary" id="btnSend" type="submit">发送</button>
-      </div>
-      <div class="tip" id="tip" role="status"></div>
+<section id="authGate" class="auth-gate" aria-labelledby="authHeading">
+  <div class="auth-card">
+    <div class="auth-brand"><span class="ark-mark" aria-hidden="true"><i></i></span><span>知序方舟<span>学习工作台</span></span></div>
+    <h1 id="authHeading">登录工作台</h1>
+    <form id="authForm">
+      <label class="field-label"><span id="authAccountLabel">账号名或已绑定手机号</span><input id="authAccount" name="loginName" autocomplete="username" required maxlength="32" /></label>
+      <label class="field-label" id="authNicknameRow" hidden>昵称<input name="nickname" id="authNickname" autocomplete="nickname" maxlength="16" /></label>
+      <label class="field-label" id="authPhoneRow" hidden>手机号<input name="phone" id="authPhone" type="tel" autocomplete="tel" inputmode="numeric" maxlength="11" placeholder="11 位手机号，用于登录找回" /></label>
+      <label class="field-label">密码<input id="authPassword" name="password" type="password" autocomplete="current-password" minlength="6" maxlength="72" required /></label>
+      <button type="submit" id="authSubmit" class="primary">登录</button>
+      <p class="page-status" id="authStatus" role="status"></p>
     </form>
-  </section>
+    <button type="button" class="auth-swap" id="authSwitch">注册空白账号</button>
   </div>
+</section>
 
-  <aside class="side" aria-label="学习与执行记录">
-    <section class="panel">
-      <div class="panel-header"><h2>课程资料</h2><div class="bar"><button class="more" id="outlineTopics" type="button">大纲重点</button><button class="more" id="uploadCourseMaterial" type="button">上传资料</button></div></div>
-      <div class="body" id="courseLibrary"></div>
-    </section>
-    <section class="panel">
-      <div class="panel-header"><h2>课程与截止</h2><button class="more" id="studyDeadline" type="button">导入截止</button></div>
-      <div class="body" id="study"><p class="empty">添加课表和作业后，可以在这里查看最近截止。</p></div>
-    </section>
-    <section class="panel">
-      <div class="panel-header"><h2>执行记录</h2></div>
-      <div class="body">
-        <div class="legend">
-          <span><i style="background:#3f6888"></i>运行</span>
-          <span><i style="background:#20634c"></i>工作流</span>
-          <span><i style="background:#8c4a21"></i>工具</span>
-          <span><i style="background:#aa3326"></i>错误</span>
-        </div>
-        <div id="timeline" aria-live="polite"><p class="empty">提交问题后，可在这里查看分派和工具调用。</p></div>
-      </div>
-    </section>
-    <section class="panel">
-      <div class="panel-header"><h2>运行详情</h2></div>
-      <div class="body" id="evidence">
-        <div id="runinfo"><p class="empty">运行 ID 与会话 ID 会在请求开始后出现。</p></div>
-        <div id="artifactInfo"></div>
-      </div>
-    </section>
-  </aside>
-</main>
-
-<div class="modal" id="contextModal" role="dialog" aria-modal="true" aria-labelledby="contextTitle">
-  <form class="box" id="contextForm">
-    <button class="close" id="contextClose" type="button" aria-label="关闭目标与时间">×</button>
-    <h3 id="contextTitle">目标与可用时间</h3>
-    <label for="contextGoal" id="goalLabel">课程目标</label>
-    <input id="contextGoal" maxlength="200" placeholder="例如，能独立写出树的三种遍历" />
-    <label for="contextExam" class="goal-exam">考试日期</label>
-    <input id="contextExam" type="date" />
-    <div class="two-fields">
-      <label>学习日期<input type="date" id="contextDate" required /></label>
-      <label>当天可用分钟<input type="number" id="contextMinutes" min="0" max="1440" step="1" placeholder="尚未确认" /></label>
+<div class="app-shell" id="signedInWorkspace" hidden>
+  <header class="rail" id="sideRail">
+    <div class="brand">
+      <span class="ark-mark" aria-hidden="true"><i></i></span>
+      <div><div class="name">知序方舟</div><div class="sub">学习工作台</div></div>
     </div>
-    <p class="src">填 0 表示当天没有空闲。每天的时间单独保存。</p>
-    <p id="contextStatus" class="catalog-status" role="status"></p>
-    <button type="submit" class="primary" id="contextSave">保存设置</button>
-  </form>
+    <button class="rail-toggle" id="railToggle" type="button" aria-controls="workNav" aria-expanded="false">导航</button>
+    <nav id="workNav" aria-label="工作台导航">
+      <div class="rail-groups">
+        <details class="nav-group" open>
+          <summary><span class="workspace-icon icon-chat" aria-hidden="true"><i></i></span>对话主页</summary>
+          <div class="nav-items">
+            <button id="newChat" type="button" data-page="chat">新对话</button>
+            <button id="historyChip" type="button" data-page="history">历史记录</button>
+          </div>
+        </details>
+        <details class="nav-group">
+          <summary><span class="workspace-icon icon-upload" aria-hidden="true"><i></i></span>上传与导入</summary>
+          <div class="nav-items">
+            <button id="btnUpload" type="button">上传讲义</button>
+            <button id="btnPhoto" type="button">上传错题</button>
+            <button id="btnSchedule" type="button">导入课表</button>
+            <button id="btnDeadline" type="button">导入截止</button>
+          </div>
+        </details>
+        <details class="nav-group">
+          <summary><span class="workspace-icon icon-archive" aria-hidden="true"><i></i></span>学习档案</summary>
+          <div class="nav-items">
+            <button id="scopeChip" type="button" data-page="courses">课程与知识点</button>
+            <button id="profileChip" type="button" data-page="profile">学情画像</button>
+            <button id="wrongChip" type="button" data-page="wrong">我的错题本</button>
+            <button id="knowledgeChip" type="button" data-page="knowledge">我的知识库</button>
+          </div>
+        </details>
+        <details class="nav-group">
+          <summary><span class="workspace-icon icon-agent" aria-hidden="true"><i></i></span>智能体</summary>
+          <div class="nav-items">
+            <button type="button" data-agent="secretary">学习秘书</button>
+            <button type="button" data-agent="diagnosis">学情诊断</button>
+            <button type="button" data-agent="planner">复习规划</button>
+            <button type="button" data-agent="exercise">练习辅导</button>
+            <button type="button" data-agent="assessment">学习评估</button>
+          </div>
+        </details>
+      </div>
+      <button id="personalChip" type="button" data-page="personal"><span class="workspace-icon icon-person" aria-hidden="true"><i></i></span>个人中心</button>
+    </nav>
+    <input type="file" id="fileInput" accept=".pdf,.docx,.doc,.md,.txt,.pptx,.xlsx,.csv" hidden />
+    <input type="file" id="photoInput" accept="image/*" hidden />
+  </header>
+
+  <main id="workspaceMain">
+    <div id="workNotice" class="work-notice" role="status" hidden></div>
+    <section class="work-page chat-page" data-screen="chat" id="chatPage">
+      <div class="chat-top">
+        <details class="overview panel" id="overview" open>
+          <summary>
+            <span><time id="studyDate"></time><strong>今日复习</strong></span>
+            <span class="runtime-status" role="status">
+              <span id="backendBadge" class="badge">检查后端…</span>
+              <span id="badge" class="badge">检查 AgentArts…</span>
+            </span>
+          </summary>
+          <dl class="summary-strip" aria-label="学习概况">
+            <div><dt>已录入课程</dt><dd id="courseTotal">—</dd></div>
+            <div><dt>3 天内截止</dt><dd id="deadlineTotal">—</dd></div>
+            <div><dt>已评估知识点</dt><dd id="assessedTotal">—</dd></div>
+            <div><dt>错题</dt><dd id="wrongTotal">—</dd></div>
+          </dl>
+        </details>
+                <details class="panel trace" id="tracePanel">
+          <summary>执行记录 <span class="trace-count" id="traceCount">暂无记录</span></summary>
+          <div class="body">
+            <p class="src">AgentArts 控制器与工作流</p>
+            <ul class="workflow-list" aria-label="本轮命中的已知工作流">
+              <li data-workflow="wf-diagnosis">学情诊断</li>
+              <li data-workflow="wf-planner">复习规划</li>
+              <li data-workflow="wf-exercise">资料出题</li>
+              <li data-workflow="wf-assessment">作答评估</li>
+              <li data-workflow="wf-fallback">默认兜底</li>
+            </ul>
+
+            <div id="timeline" aria-live="polite"><p class="empty">发送问题后，可在这里查看工作流与工具调用。</p></div>
+            <h3>运行详情</h3>
+            <div id="evidence">
+              <div id="runinfo"><p class="empty">请求开始后，显示运行和会话编号。</p></div>
+              <div id="runtime" class="src"></div>
+              <div id="artifactInfo"></div>
+            </div>
+          </div>
+        </details>
+      </div>
+      <div class="conversation">
+        <div class="greeting">
+          <span class="ark-mark greeting-mark" aria-hidden="true"><i></i></span>
+          <div><h1 id="chatHeading" tabindex="-1">今天想复习什么？</h1>
+          <p>选一门课、带上一份资料，或直接提出你的问题。</p></div>
+        </div>
+        <div id="chat" role="log" aria-label="学习对话"></div>
+        <form class="composer" id="messageForm">
+          <label class="sr-only" for="input">学习问题</label>
+          <textarea id="input" rows="2" maxlength="4000" placeholder="例如，这周考试，我该先复习哪一章？"></textarea>
+          <div class="compose-actions">
+            <div class="compose-shortcuts">
+              <div class="skill-control">
+                <button id="openSkills" type="button" aria-controls="skillPanel" aria-expanded="false"><span class="menu-plus" aria-hidden="true">＋</span> 学习技能</button>
+                <div class="skill-panel" id="skillPanel" aria-label="添加内容与学习功能" hidden>
+                  <label class="sr-only" for="skillSearch">搜索学习技能</label>
+                  <input id="skillSearch" type="search" placeholder="搜索技能名称" />
+                  <div class="skill-list" id="skillList"></div>
+                </div>
+              </div>
+              <button type="button" id="localChatMode" aria-pressed="false" title="切换回答来源">回答来源 · AgentArts</button>
+            </div>
+            <div class="compose-send">
+              <button class="primary" id="btnSend" type="submit">发送 <span aria-hidden="true">↑</span></button>
+            </div>
+          </div>
+          <div class="tip" id="tip" role="status"></div>
+        </form>
+      </div>
+    </section>
+
+    <section class="work-page" data-screen="history" hidden>
+      <div class="screen-title"><h1 tabindex="-1">历史记录</h1><button type="button" data-new-chat>新对话</button></div>
+      <div class="panel"><div class="body" id="historyList" aria-live="polite"></div></div>
+    </section>
+
+    <section class="work-page" data-screen="courses" hidden>
+      <div class="screen-title"><h1 tabindex="-1">课程与知识点</h1><button class="primary" type="button" id="manageCourses">管理学习范围</button></div>
+      <div class="archive-grid">
+        <section class="panel">
+          <div class="panel-header"><h2>我的课程</h2><button type="button" class="more" data-import="schedule">导入课表</button></div>
+          <div class="body" id="courseRows"></div>
+        </section>
+        <section class="panel">
+          <div class="panel-header"><h2>全部截止</h2><button class="more" id="studyDeadline" type="button">导入截止</button></div>
+          <div class="body" id="study"></div>
+        </section>
+        <section class="panel archive-wide">
+          <div class="panel-header"><h2>推荐知识点</h2></div>
+          <div class="body">
+            <form class="inline-form" id="recommendForm">
+              <label>目标课程<select id="recommendCourse" required><option value="">选择课程</option></select></label>
+              <button type="submit">生成推荐</button>
+            </form>
+            <div id="recommendResult" class="page-status" aria-live="polite"></div>
+          </div>
+        </section>
+      </div>
+    </section>
+
+    <section class="work-page" data-screen="profile" hidden>
+      <div class="screen-title">
+        <h1 tabindex="-1">学情画像</h1>
+        <div class="bar"><button id="profileDetails" type="button">评分规则与依据</button><button id="editLearningProfile" type="button">更新学习画像</button></div>
+      </div>
+      <div class="archive-grid">
+        <section class="panel">
+          <div class="panel-header"><h2>各科掌握情况</h2></div>
+          <div class="body" id="subjectRows"></div>
+        </section>
+        <section class="panel">
+          <div class="panel-header"><h2>知识点雷达图</h2></div>
+          <div class="body">
+            <label class="field-label">学科<select id="profileCourse"></select></label>
+            <div class="chart-wrap" id="radarWrap"><canvas id="masteryRadar" role="img" aria-label="学科知识点掌握度雷达图"></canvas></div>
+            <p class="empty" id="radarState"></p>
+            <ul class="mastery-list" id="masteryRows"></ul>
+          </div>
+        </section>
+      </div>
+    </section>
+
+    <section class="work-page" data-screen="wrong" hidden>
+      <div class="screen-title"><h1 tabindex="-1">我的错题本</h1><button id="pagePhoto" class="primary" type="button">上传错题</button></div>
+      <section class="panel">
+        <div class="panel-header"><label class="field-label">课程<select id="wrongFilter"><option value="">全部课程</option></select></label></div>
+        <div class="body" id="wrongList" aria-live="polite"></div>
+      </section>
+    </section>
+
+    <section class="work-page" data-screen="knowledge" hidden>
+      <div class="screen-title"><h1 tabindex="-1">我的知识库</h1><button id="libraryUpload" class="primary" type="button">上传讲义</button></div>
+      <section class="panel">
+        <div class="panel-header library-controls">
+          <label class="field-label">课程资料库<select id="knowledgeCourse"><option value="">选择课程</option></select></label>
+          <button id="createLibrary" type="button">创建资料库</button>
+        </div>
+        <div class="body" id="courseLibrary" aria-live="polite"></div>
+      </section>
+    </section>
+
+    <section class="work-page" data-screen="agent" hidden>
+      <div class="screen-title"><h1 tabindex="-1" id="agentHeading">智能体</h1></div>
+      <section class="panel" id="agentIntro"><div class="body" id="agentInformation"></div></section>
+              <section class="panel plan-panel" aria-labelledby="planTitle" id="agentPlan" hidden>
+          <div class="panel-header">
+            <h2 id="planTitle">复习计划</h2>
+            <button class="more" id="refreshPlan" type="button">刷新计划</button>
+          </div>
+          <div class="body">
+            <form class="plan-controls" id="planForm">
+              <label>主攻课程<select id="activeCourse"><option value="">选择课程</option></select></label>
+              <label>可用分钟<input id="planMinutes" type="number" min="0" max="1440" step="1" inputmode="numeric" required /></label>
+              <button id="applyBudget" class="primary" type="submit" disabled>按时间重排</button>
+            </form>
+            <p class="catalog-status plan-status" id="planStatus" role="status"></p>
+            <div class="plan-content" id="planContent" aria-live="polite"><p class="empty">正在读取当前计划…</p></div>
+          </div>
+        </section>
+    </section>
+
+    <section class="work-page" data-screen="photo" hidden>
+      <div class="screen-title"><h1 tabindex="-1">上传错题</h1><button id="openWrongFromPhoto" type="button">打开我的错题本</button></div>
+      <div class="archive-grid photo-grid">
+        <section class="panel photo-source">
+          <div class="panel-header"><h2>1. 上传题图</h2></div>
+          <div class="body">
+            <button id="chooseWrongPhoto" type="button" class="photo-picker"><span class="workspace-icon icon-upload" aria-hidden="true"><i></i></span>选择错题图片</button>
+            <img id="wrongPhotoPreview" class="wrong-photo-preview" alt="待识别的题目图片" hidden />
+            <p class="page-status" id="photoReadStatus" role="status">支持 JPEG、PNG 和 WebP。上传后识别题干、选项和知识点。</p>
+          </div>
+        </section>
+        <section class="panel photo-review">
+          <div class="panel-header"><h2>2. 校对并提交解析</h2></div>
+          <div class="body">
+            <form id="wrongPhotoForm">
+              <label class="field-label">题干<textarea id="reviewStem" rows="4" maxlength="2000" required></textarea></label>
+              <label class="field-label">选项（每行一项，非选择题可留空）<textarea id="reviewOptions" rows="3"></textarea></label>
+              <div class="review-fields">
+                <label class="field-label">所属课程<input id="reviewCourse" maxlength="60" list="reviewCourses" /><datalist id="reviewCourses"></datalist></label>
+                <label class="field-label">知识点<input id="reviewPoint" maxlength="60" /></label>
+                <label class="field-label">我的原答案<input id="reviewAnswer" maxlength="500" /></label>
+              </div>
+              <label class="field-label">补充条件或识别到的错因<textarea id="reviewNote" rows="2" maxlength="500"></textarea></label>
+              <button class="primary" id="confirmWrongPhoto" type="submit">确认题目并生成解析</button>
+              <p class="page-status" id="photoSaveStatus" role="status"></p>
+            </form>
+          </div>
+        </section>
+        <section class="panel archive-wide" id="wrongPhotoOutcome" hidden>
+          <div class="panel-header"><h2>3. 解题结果</h2><span class="badge cloud">已加入错题本</span></div>
+          <div class="body" id="wrongPhotoSolution"></div>
+        </section>
+      </div>
+    </section>
+
+    <section class="work-page" data-screen="account" hidden>
+      <div class="screen-title"><h1 tabindex="-1" id="accountHeading">账号设置</h1><button type="button" id="backToPersonal">返回个人中心</button></div>
+      <section class="panel account-settings"><div class="body" id="accountSettings"></div></section>
+    </section>
+
+
+    <section class="work-page" data-screen="personal" hidden>
+      <div class="screen-title"><h1 tabindex="-1">个人中心</h1></div>
+      <div class="archive-grid">
+        <section class="panel">
+          <div class="panel-header"><h2>个人数据</h2></div>
+          <div class="body" id="personalData"></div>
+        </section>
+        <section class="panel">
+          <div class="panel-header"><h2>账号管理</h2></div>
+          <div class="body" id="accountPanel"></div>
+        </section>
+        <section class="panel archive-wide">
+          <div class="panel-header"><h2>待办与提醒</h2><button class="more" type="button" data-import="deadlines">导入截止</button></div>
+          <div class="body" id="personalReminders"></div>
+        </section>
+      </div>
+    </section>
+  </main>
 </div>
+
+
 
 <div class="modal" id="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
   <div class="box">
@@ -257,31 +517,27 @@
   </div>
 </div>
 
-<div class="modal" id="wrongModal" role="dialog" aria-modal="true" aria-labelledby="wrongTitle">
-  <div class="box">
-    <button class="close" id="wrongClose" aria-label="关闭错题本">×</button>
-    <h3 id="wrongTitle">错题本</h3>
-    <div class="empty" style="margin-bottom:8px">交卷时错的题会自动进来；拍题确认做错也可以手动加入。</div>
-    <div id="wrongList"></div>
-  </div>
-</div>
-
 <div class="modal" id="importModal" role="dialog" aria-modal="true" aria-labelledby="impTitle">
   <div class="box">
-    <button class="close" id="impClose" aria-label="关闭导入">×</button>
+    <button class="close" id="impClose" aria-label="关闭导入" type="button">×</button>
     <h3 id="impTitle">导入</h3>
-    <div class="empty" id="impHint" style="margin-bottom:8px"></div>
-    <textarea id="impText" rows="5" aria-label="要导入的内容" aria-describedby="impHint"
-      style="width:100%;padding:8px 10px;border:1px solid #e5e7eb;border-radius:8px;
-             font-size:13px;line-height:1.7;resize:vertical"></textarea>
-    <div id="impFileRow" style="margin-top:8px;font-size:12px;color:#6b7280">
-      也可以直接选一张课表截图：<input type="file" id="impFile" accept="image/*" />
+    <p class="empty" id="impHint"></p>
+    <label class="field-label">粘贴内容
+      <textarea id="impText" rows="5" aria-describedby="impHint"></textarea>
+    </label>
+    <label class="field-label">选择文件<input type="file" id="impFile" /></label>
+    <div class="bar panel-actions">
+      <button id="impPreview" type="button">预览导入</button>
+      <button class="primary" id="impSave" type="button" disabled>确认导入</button>
     </div>
-    <button class="primary" id="impSave" style="margin-top:12px">导入</button>
+    <div class="page-status" id="impStatus" role="status"></div>
+    <div id="impRows"></div>
   </div>
 </div>
 
-<div class="modal" id="onboard" role="dialog" aria-modal="true" aria-labelledby="obTitle">
+
+
+<div class="modal scope-dialog" id="onboard" role="dialog" aria-modal="true" aria-labelledby="obTitle">
   <div class="box">
     <button class="close" id="obClose" aria-label="关闭学习范围">×</button>
     <h3 id="obTitle">课程与知识点</h3>
@@ -291,20 +547,20 @@
     </div>
 
     <div class="row" style="border:none;padding:0 0 10px;gap:6px">
-      <input id="obCourse" placeholder="课程名，如 数据结构" aria-label="课程名称" />
+      <input id="obCourse" placeholder="输入课程名称" aria-label="课程名称" />
       <input id="obExam" placeholder="考试日期 YYYY-MM-DD（可空）" aria-label="考试日期（可空）" style="width:200px" />
-      <button id="obAddCourse">添加课程</button>
+      <button class="primary" id="obAddCourse">添加课程</button>
     </div>
     <p id="catalogStatus" class="catalog-status" role="status"></p>
     <div id="obCourses" class="fold" style="display:block"></div>
 
     <div style="margin-top:14px">
       <b style="font-size:13px">知识点（每行一个）</b>
-      <textarea id="obPointsText" rows="4" aria-label="知识点，每行一个" placeholder="二叉树遍历&#10;图算法&#10;哈希冲突"
+      <textarea id="obPointsText" rows="4" aria-label="知识点，每行一个" placeholder="在此输入要学习的知识点"
         style="width:100%;margin-top:6px;padding:8px 10px;border:1px solid #e5e7eb;
                border-radius:8px;font-size:13px;line-height:1.7;resize:vertical"></textarea>
       <div class="sugs" style="margin-top:8px">
-        <button class="sug" id="obAddPoints">加入学习范围</button>
+        <button class="primary" id="obAddPoints">加入学习范围</button>
         <button class="sug" id="obImportFile">从文件导入</button>
         <input type="file" id="obFile" accept=".txt,.md,.csv" hidden />
       </div>
@@ -314,27 +570,12 @@
 </div>
 
 <script>
-// 按句去重：平台会把同一段回答重复推送 2~3 遍（句间可能多空格/换行）。
-// 先按句切分，再去掉重复句（保留首次出现），比"整段等分"稳得多。
-function dedupeRepeat(text) {
-  const raw = String(text || "");
-  // 保留分隔符一起切句
-  const parts = raw.split(/(?<=[。！？；\n])/);
-  const seen = new Set();
-  const out = [];
-  for (const seg of parts) {
-    const key = seg.trim();
-    if (!key) continue;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    out.push(seg);
-  }
-  const joined = out.join("").trim();
-  return joined || raw.trim();
-}
-
 const $ = (id) => document.getElementById(id);
 const chat = $("chat"), timeline = $("timeline");
+const today = new Date();
+$("studyDate").dateTime = [today.getFullYear(), String(today.getMonth() + 1).padStart(2, "0"), String(today.getDate()).padStart(2, "0")].join("-");
+$("studyDate").textContent = new Intl.DateTimeFormat("zh-CN", { month: "long", day: "numeric" }).format(today) +
+  " · " + new Intl.DateTimeFormat("zh-CN", { weekday: "long" }).format(today);
 const escapeHtml = value => String(value ?? "").replace(/[&<>"']/g, char => ({
   "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
 })[char]);
@@ -346,9 +587,18 @@ let agentBuffer = "";
 let agentEl = null;
 const modalStack = [];
 
+function apiFetch(url, options = {}) {
+  const headers = new Headers(options.headers);
+  const token = window.workbenchToken?.();
+  if (token && url.startsWith("/api/")) headers.set("Authorization", "Bearer " + token);
+  if (url.startsWith("/api/v2/workbench/conversations")) headers.set("X-Workbench-Client", window.workbenchClient?.() || "");
+  return fetch(url, { ...options, headers });
+}
+
 async function getJson(url, options) {
-  const response = await fetch(url, options);
+  const response = await apiFetch(url, options);
   const data = await response.json().catch(() => null);
+  if (response.status === 401 && data?.message === "invalid or expired session") window.invalidateWorkbenchSession?.();
   if (!response.ok || !data || data.errorCode) {
     throw new Error(data?.message || data?.errorCode || (response.ok ? "响应格式无效" : "请求失败（HTTP " + response.status + "）"));
   }
@@ -379,7 +629,7 @@ document.addEventListener("keydown", event => {
     event.preventDefault();
     hideDialog(current.dialog.id);
   } else if (event.key === "Tab") {
-    const controls = [...current.dialog.querySelectorAll('button:not(:disabled), input:not(:disabled), textarea:not(:disabled), select:not(:disabled), summary, a[href]')]
+    const controls = [...current.dialog.querySelectorAll('button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href]')]
       .filter(el => !el.hidden && el.getClientRects().length);
     const first = controls[0], last = controls.at(-1);
     const active = document.activeElement;
@@ -395,12 +645,31 @@ function addMsg(role, text) {
   div.className = "msg " + role;
   div.textContent = text;
   chat.appendChild(div);
+  $("chatPage").classList.add("has-chat");
   chat.scrollTop = chat.scrollHeight;
   return div;
 }
 
 // 极简 Markdown：只处理 **加粗** 和换行。
 // 模型常输出 **重点**，用 textContent 会原样显示星号，看着像调试信息。
+// 按句去重：平台会把同一段回答重复推送 2~3 遍（句间可能多空格/换行）。
+// 先按句切分，再去掉重复句（保留首次出现）——比"整段等分"稳得多。
+function dedupeRepeat(text) {
+  const raw = String(text || "");
+  const parts = raw.split(/(?<=[。！？；\n])/);
+  const seen = new Set();
+  const out = [];
+  for (const seg of parts) {
+    const key = seg.trim();
+    if (!key) continue;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(seg);
+  }
+  const joined = out.join("").trim();
+  return joined || raw.trim();
+}
+
 function renderRich(el, text) {
   const safe = String(text).replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
   el.innerHTML = safe
@@ -415,13 +684,15 @@ function addStep(kind, title, meta) {
   div.innerHTML = '<span class="dot" aria-hidden="true"></span><div><div>' + escapeHtml(title) + '</div>' +
                   (meta ? '<div class="meta">' + escapeHtml(meta) + '</div>' : '') + '</div>';
   timeline.appendChild(div);
+  const count = timeline.querySelectorAll(".step").length;
+  $("traceCount").textContent = count + " 条" + (timeline.querySelector(".err") ? " · 有异常" : "");
   timeline.scrollTop = timeline.scrollHeight;
   return div;
 }
 
 async function refreshRuntime() {
   try {
-    const r = await fetch("/api/v2/agent/runtime");
+    const r = await apiFetch("/api/v2/agent/runtime");
     if (!r.ok) throw new Error(r.status);
     const d = await r.json();
     const b = $("badge");
@@ -435,15 +706,16 @@ async function refreshRuntime() {
 async function send() {
   const sendButton = $("btnSend");
   const text = $("input").value.trim();
+  const useLocal = $("localChatMode").getAttribute("aria-pressed") === "true";
   if (!text || sendButton.disabled) return;
   sendButton.disabled = true;
   runFailed = false;
   runEnded = false;
   localReply = false;
   $("input").value = "";
-  if ($("welcome")) $("welcome").remove();   // 首次提问后收起欢迎卡
   const startedAt = Date.now();
-  const courseName = $("activeCourse").value;
+  const turnId = window.makeWorkbenchId?.() || String(startedAt);
+  const activeSession = sessionId;
   addMsg("user", text);
   agentBuffer = "";
   agentEl = addMsg("agent", "正在提交请求…");
@@ -461,15 +733,31 @@ async function send() {
       ? "处理中… 已等 " + secs + " 秒（复杂请求通常 20–60 秒）"
       : "…";
   }, 1000);
-  timeline.innerHTML = "";
+  timeline.replaceChildren();
+  document.querySelectorAll("[data-workflow]").forEach(node => { node.removeAttribute("data-hit"); node.removeAttribute("aria-label"); });
+  $("traceCount").textContent = "运行中";
   $("runinfo").innerHTML = "";
 
   try {
-    const resp = await fetch("/api/v2/agent/chat", {
+    if (useLocal) {
+      const response = await getJson("/api/agent/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-API-Contract-Version": "api-contract-v0.3" },
+        signal: controller.signal,
+        body: JSON.stringify({ message: text, sessionId: activeSession })
+      });
+      const source = response.llmUsed ? "本地编排 · 文本模型" : "本地规则";
+      agentBuffer = (response.reply || "未收到回复。") + "\n\n来源：" + source;
+      renderRich(agentEl, agentBuffer);
+      addStep("run", "本地问答完成", source);
+      runEnded = true;
+      return;
+    }
+    const resp = await apiFetch("/api/v2/agent/chat", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       signal: controller.signal,
-      body: JSON.stringify({ message: text, sessionId, courseName })
+      body: JSON.stringify({ message: text, sessionId })
     });
     if (!resp.ok) {
       const err = await resp.json().catch(() => ({}));
@@ -488,10 +776,10 @@ async function send() {
       buf = buf.replaceAll("\r\n", "\n");
       const blocks = buf.split("\n\n");
       buf = blocks.pop();
-      for (const block of blocks) handleBlock(block, text, startedAt, courseName);
+      for (const block of blocks) handleBlock(block, text, startedAt);
     }
     buf += decoder.decode();
-    if (buf.trim()) handleBlock(buf, text, startedAt, courseName);
+    if (buf.trim()) handleBlock(buf, text, startedAt);
     if (!runEnded && !runFailed) {
       runFailed = true;
       addStep("err", "连接提前结束", "未收到结束事件");
@@ -507,17 +795,25 @@ async function send() {
     clearTimeout(timeout);
     clearInterval(window.__waitTimer);
     window.__waitTimer = null;
+    const completed = runEnded && !runFailed;
+    await window.recordConversationTurn?.(activeSession, turnId, text, agentBuffer || agentEl.textContent, completed, useLocal ? "local" : "agentarts");
     sendButton.disabled = false;
+    if (!timeline.hasChildNodes()) $("traceCount").textContent = "暂无记录";
   }
 }
 
-function handleBlock(block, query, startedAt, courseName) {
+function handleBlock(block, query, startedAt) {
   if (runEnded || runFailed) return;
   const data = block.split("\n").filter(line => line.startsWith("data:"))
     .map(line => line.slice(5).trim()).join("\n");
   if (!data) return;
   let obj; try { obj = JSON.parse(data); } catch (e) { return; }
 
+  if (obj.type === "subagent_started" || obj.type === "subagent_finished") {
+    const workflow = [...document.querySelectorAll("[data-workflow]")].find(node => node.dataset.workflow === obj.workflowName);
+    workflow?.setAttribute("data-hit", "");
+    if (workflow) workflow.setAttribute("aria-label", workflow.textContent + "，本次命中");
+  }
   if (obj.type === "ready") {
     addStep("run", "开始处理", "runId " + obj.runId);
     $("runinfo").innerHTML = '<div class="evi"><b>运行 ID</b> <code>' + escapeHtml(obj.runId) +
@@ -534,8 +830,7 @@ function handleBlock(block, query, startedAt, courseName) {
       if (!agentBuffer.trim()) {
         agentBuffer = out;
         renderRich(agentEl, out);
-      } else if (out.length > agentBuffer.trim().length &&
-                 !out.includes(agentBuffer.trim()) && agentBuffer.trim() !== out) {
+      } else if (out.length > agentBuffer.trim().length && !out.includes(agentBuffer.trim())) {
         agentBuffer = out;
         renderRich(agentEl, out);
       }
@@ -547,16 +842,18 @@ function handleBlock(block, query, startedAt, courseName) {
       (obj.latencyMs ? obj.latencyMs + " ms" : "") + (obj.ok === false ? " · 失败" : ""));
   } else if (obj.type === "agent_message") {
     const delta = obj.delta || "";
-    if (!delta) return;
-    // 平台会把同一段回答重复推送（每条 40~60 字）：
-    // 长段直接替换，避免拼成两遍；只有真正的短增量才追加。
-    // 最终仍以 run_finished.output（网关按句去重后）为准。
-    if (delta.length >= 30 || !agentBuffer) {
-      agentBuffer = delta;
-    } else if (!agentBuffer.trim().endsWith(delta.trim())) {
-      agentBuffer += delta;
+    // 平台会把同一段回答推送两次（每条 40~60 字）：
+    // 长段直接替换、不追加，只有真正的短增量才追加；最终以 run_finished.output 为准。
+    if (delta) {
+      if (delta.length >= 30 || !agentBuffer) {
+        agentBuffer = delta;
+      } else if (!agentBuffer.trim().endsWith(delta.trim())) {
+        agentBuffer += delta;
+      }
+      renderRich(agentEl, dedupeRepeat(agentBuffer));
+      localReply ||= obj.fallback === "local";
+      chat.scrollTop = chat.scrollHeight;
     }
-    renderRich(agentEl, agentBuffer);
   } else if (obj.type === "agent_thinking") {
     if (!agentBuffer && !runFailed) agentEl.textContent = "处理中…";
   } else if (obj.type === "metrics") {
@@ -582,7 +879,7 @@ function handleBlock(block, query, startedAt, courseName) {
       return;
     }
     addStep("run", "运行结束", localReply ? "本地能力指引" : "");
-    renderRich(agentEl, agentBuffer);
+    renderRich(agentEl, dedupeRepeat(agentBuffer));
     if (localReply) {
       const tag = document.createElement("span");
       tag.className = "badge local-tag";
@@ -590,7 +887,7 @@ function handleBlock(block, query, startedAt, courseName) {
       agentEl.appendChild(tag);
       return;
     }
-    attachEvidence(agentEl, query, courseName);
+    attachEvidence(agentEl, query);
     loadProfile();
     attachQuiz(agentEl, startedAt);
   }
@@ -599,9 +896,9 @@ function handleBlock(block, query, startedAt, courseName) {
 async function upload() {
   const file = $("fileInput").files[0];
   if (!file) return;
-  const course = $("activeCourse").value;
   $("tip").textContent = "上传中：解析 " + file.name + " …";
   $("btnUpload").disabled = true;
+  $("libraryUpload").disabled = true;
   try {
     if (!file.size) throw new Error("文件为空");
     if (file.size > 10 * 1024 * 1024) throw new Error("请把文件压缩或拆分到 10 MB 以内");
@@ -609,30 +906,33 @@ async function upload() {
     let binary = "";
     for (let i = 0; i < bytes.length; i += 0x6000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x6000));
     const contentBase64 = btoa(binary);
-    if (!course) throw new Error("请在今日复习中选择资料所属课程");
-    const kb = await courseBase(course, true);
+    const course = window.lectureCourse?.() || $("activeCourse").value;
+    if (!course) throw new Error("请先选择课程");
+    const kb = await courseKnowledgeBase(course, true);
     const d = await getJson("/api/v1/knowledge-bases/" + encodeURIComponent(kb.kbId) + "/documents", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ fileName: file.name, contentBase64: contentBase64,
                              mimeType: file.type || "text/plain", sizeBytes: file.size })
     });
-    const __points = Array.isArray(d.knowledgePoints) ? d.knowledgePoints : [];
-    if (d.status === "ready" && !__points.length) {
-      $("tip").textContent = "已解析：" + file.name + "（" + course + "），但没识别出知识点——基于这份资料出题会失败，建议上传带章节标题的 PDF/DOCX。";
+    if (d.status === "failed") {
+      $("tip").textContent = "解析失败：" + (d.statusMessage || file.name);
+    } else if (d.status === "ready") {
+      $("tip").textContent = "已解析：" + file.name + "（" + (d.chunkCount || 0) + " 个切片）";
     } else {
-    $("tip").textContent = (d.status === "ready" ? "已解析：" : d.status === "failed" ? "解析失败：" : "正在处理：") + file.name +
-      " · " + course + " · " + (d.statusMessage || (d.chunkCount || 0) + " 个片段") +
-      (__points.length ? "，抽到 " + __points.length + " 个知识点" : "");
+      $("tip").textContent = "已提交解析：" + file.name;
     }
-    $("artifactInfo").innerHTML = '<div class="evi"><b>' + escapeHtml(course) + '</b> ' + escapeHtml(d.fileName) +
+    void refreshLibrary();
+    window.showWorkNotice?.($("tip").textContent);
+    $("artifactInfo").innerHTML = '<div class="evi"><b>新上传</b> ' + escapeHtml(d.fileName) +
       '<br><code>' + escapeHtml(d.documentId) + "</code></div>";
-    await renderLibrary();
   } catch (e) {
     $("tip").textContent = "上传失败：" + e.message;
+    window.showWorkNotice?.($("tip").textContent);
   } finally {
     $("fileInput").value = "";
     $("btnUpload").disabled = false;
+    $("libraryUpload").disabled = false;
   }
 }
 
@@ -654,81 +954,6 @@ async function imageToBase64(file, maxSide = 1600) {
   return btoa(binary);
 }
 
-async function analyzePhoto() {
-  const file = $("photoInput").files[0];
-  if (!file) return;
-  $("tip").textContent = "识别中：正在读取图片里的题目…";
-
-  try {
-    const imageBase64 = await imageToBase64(file);
-    const resp = await fetch("/api/v2/agent/vision", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ imageBase64 })
-    });
-    const d = await resp.json();
-
-    if (!d.readable) {
-      // 识别失败要如实说，不猜知识点——否则后面的诊断会基于假题目给结论。
-      $("tip").textContent = "没识别出题目：" + (d.reason || d.message || d.errorCode || "请重拍");
-      addMsg("agent", "这张图我没能识别出题目。" +
-        (d.reason ? "原因：" + d.reason : "") + "\n可以直接把题干打进来，我照样能诊断。");
-      return;
-    }
-
-    const kp = d.knowledgePointGuess ? "疑似知识点：" + d.knowledgePointGuess : "未能判断知识点";
-    const conf = d.confidence != null ? "识别把握 " + Math.round(d.confidence * 100) + "%" : "";
-    const recognized = addMsg("agent", "识别到的题目：\n" + d.stem +
-      (d.options && d.options.length ? "\n" + d.options.join("\n") : "") +
-      "\n" + kp + (conf ? " · " + conf : ""));
-
-    // 拍题确认做错 → 一键进错题本（只记录，不动掌握度；掌握度由判分/错题工具改）
-    if (d.stem) {
-      const addBtn = document.createElement("button");
-      addBtn.className = "more";
-      addBtn.style.marginTop = "6px";
-      addBtn.textContent = "记入错题本";
-      addBtn.onclick = async () => {
-        addBtn.disabled = true;
-        addBtn.textContent = "记录中…";
-        try {
-          const added = await getJson("/api/v2/agent/wrongbook", {
-            method: "POST", headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ stem: d.stem, options: d.options || [],
-                                   knowledgePointId: d.knowledgePointGuess || "未分类",
-                                   knowledgePointName: d.knowledgePointGuess || "未分类",
-                                   reason: d.errorTypeGuess || "",
-                                   sourceType: "photo" }),
-          });
-          addBtn.textContent = "已记入错题本（共 " + added.total + " 题）";
-        } catch (e) {
-          addBtn.textContent = "记录失败";
-          addBtn.disabled = false;
-        }
-      };
-      recognized.appendChild(addBtn);
-    }
-
-    $("tip").textContent = "已识别，确认后点发送即可诊断。";
-    $("input").value = "我拍了这道错题：" + d.suggestedQuery + "，帮我看看错在哪";
-    $("input").focus();
-
-    $("artifactInfo").innerHTML =
-      '<div class="evi"><b>图片识别</b> ' + escapeHtml(file.name || "photo") +
-      '<br>知识点：' + escapeHtml(d.knowledgePointGuess || "未判断") +
-      '<br>把握：' + Math.round((d.confidence || 0) * 100) + "%" +
-      (d.handwriting ? "<br>含手写作答" : "") +
-      (d.errorTypeGuess ? "<br>疑似错因：" + escapeHtml(d.errorTypeGuess) : "") + "</div>";
-  } catch (e) {
-    $("tip").textContent = "识别失败：" + e.message;
-  } finally {
-    $("photoInput").value = "";
-  }
-}
-
-// ------------------------------------------------------------------ 依据链
-// 设计意图：界面上每个数字都能点开看它怎么来的。
-// 掌握度来自工具计算（🧮），引用来自 MCP 检索（📚），两者都不由模型编。
 let profileCache = { mastery: [], wrongBook: [], rules: [], profileVersion: null };
 
 function openModal(title, bodyHtml) {
@@ -741,11 +966,10 @@ function closeModal() { hideDialog("modal"); }
 
 async function loadProfile() {
   try {
-    const resp = await fetch("/api/v2/agent/profile");
-    profileCache = await resp.json();
+    profileCache = await getJson("/api/v2/agent/profile");
     const rows = profileCache.mastery || [];
-    // 学情不是主界面内容，收在顶部一个小入口里，点开才看，避免干扰对话。
-    $("profileChip").textContent = rows.length ? "学情 · " + rows.length + " 个知识点" : "学情";
+    $("assessedTotal").textContent = rows.filter(row => row.assessed).length;
+    $("wrongTotal").textContent = (profileCache.wrongBook || []).length;
     // 冷启动：还没任何知识点时，请用户自己勾选范围（数据来源是"用户声明"，
     // 不是我们预置——答辩时这一点很关键）。
 
@@ -761,7 +985,7 @@ function showProfileOverview() {
   const html = rows.map((row) =>
     '<div class="kv"><b>' + escapeHtml(row.knowledgePointName || row.knowledgePointId) + '</b> ' +
     (row.assessed === false ? "未评估" : Math.round(row.masteryScore) + " · 工具计算") + '<br>' +
-    '<span class="src">来源：' + escapeHtml(({declared:"本人设定",assessment:"测评作答",wrong_book:"错题记录",seed:"演示基线"})[row.source] || row.source || "未标记") + '</span></div>'
+    '<span class="src">来源：' + escapeHtml(profileCache.sourceText || row.source) + '</span></div>'
   ).join("") +
     '<div class="kv"><b>画像版本</b> v' + escapeHtml(profileCache.profileVersion ?? "-") + '</div>' +
     '<div class="kv"><b>换算规则</b><br>' +
@@ -802,7 +1026,18 @@ function showMastery(pointId) {
   openModal((row.knowledgePointName || pointId) + " · 掌握度依据", html);
 }
 
-async function attachEvidence(bubble, query, course) {
+async function fetchCitations(query) {
+  try {
+    const resp = await apiFetch("/api/v2/agent/knowledge?q=" + encodeURIComponent(query));
+    const data = await resp.json();
+    return data.hits || [];
+  } catch (e) {
+    return [];
+  }
+}
+
+// 依据挂在**这条回答**下面：用户看的是"这句话凭什么"，而不是侧栏里一堆全局数据。
+async function attachEvidence(bubble, query) {
   if (!bubble) return;
 
   const foot = document.createElement("div");
@@ -819,15 +1054,9 @@ async function attachEvidence(bubble, query, course) {
   foot.appendChild(btnCite);
   bubble.appendChild(foot);
 
-  if (!query || !course) { btnCite.textContent = "未指定检索课程"; return; }
-  let hits;
-  try {
-    const kb = await courseBase(course, false);
-    hits = kb ? (await postJson("/api/v1/knowledge-bases/" + encodeURIComponent(kb.kbId) + "/search", {query, topK: 4})).hits : [];
-  } catch (error) {
-    btnCite.textContent = "讲义检索失败：" + error.message;
-    return;
-  }
+  if (!query) { btnCite.textContent = "未找到相关讲义"; return; }
+
+  const hits = await fetchCitations(query);
   const fold = document.createElement("div");
   fold.className = "fold";
   fold.style.display = "none";
@@ -847,12 +1076,12 @@ async function attachEvidence(bubble, query, course) {
         openModal("资料片段",
           '<div class="kv"><b>文件</b> ' + escapeHtml(hit.fileName || "-") + '</div>' +
           '<div class="kv"><b>章节</b> ' + escapeHtml(hit.headingPath || "-") + '</div>' +
-          '<div class="kv"><b>文档 / 片段</b> <code>' + escapeHtml(hit.documentId) + ' / ' + escapeHtml(hit.chunkId) + '</code></div>' +
+          '<div class="kv"><b>片段哈希</b> <code>' + escapeHtml(hit.contentHash || "-") + '</code></div>' +
           '<div class="kv"><b>相似度</b> ' + escapeHtml(hit.score ?? "-") + '</div>' +
           '<div class="kv" style="white-space:pre-wrap">' + escapeHtml(hit.text) + '</div>');
       };
     });
-    btnCite.textContent = course + " · 相关材料 " + hits.length;
+    btnCite.textContent = "相关讲义 · " + hits.length;
   }
 
   btnCite.disabled = false;
@@ -868,7 +1097,7 @@ async function attachQuiz(bubble, startedAt) {
   if (!bubble || bubble.dataset.quiz === "1") return;   // 同一气泡只挂一次，避免重复卡片
   let data;
   try {
-    data = await (await fetch("/api/v2/agent/exercises?limit=6")).json();
+    data = await (await apiFetch("/api/v2/agent/exercises?limit=6")).json();
   } catch (e) { return; }
 
   // 只看**本次提问之后**生成的题：否则上一轮的题会被反复渲染出来
@@ -877,8 +1106,7 @@ async function attachQuiz(bubble, startedAt) {
     const t = Date.parse(ex.createdAt || "");
     return isNaN(t) ? false : t >= since;
   }).slice(0, 3);
-  if (!items.length) return;
-  renderQuiz(bubble, items);
+  if (items.length) renderQuiz(bubble, items);
 }
 
 function renderQuiz(bubble, items) {
@@ -886,17 +1114,12 @@ function renderQuiz(bubble, items) {
   const card = document.createElement("div");
   card.className = "quiz";
   const picks = {};
-  const submissionId = newEventId("quiz");
 
   items.forEach((ex, index) => {
     const q = document.createElement("div");
     q.className = "q";
     q.textContent = (index + 1) + ". " + ex.stem;
     card.appendChild(q);
-    const point = document.createElement("div");
-    point.className = "src";
-    point.textContent = ex.knowledgePointName || ex.knowledgePointId || "";
-    card.appendChild(point);
 
     (ex.options || []).forEach((opt) => {
       const btn = document.createElement("button");
@@ -928,17 +1151,17 @@ function renderQuiz(bubble, items) {
     card.dataset.submitting = "1";
     submit.disabled = true;
     submit.textContent = "判分中…";
-    const answers = items.map(({exerciseId}) => ({ exerciseId, answer: picks[exerciseId] }));
+    const answers = Object.entries(picks).map(([exerciseId, answer]) => ({ exerciseId, answer }));
     try {
-      const resp = await fetch("/api/v2/agent/grade", {
+      const resp = await apiFetch("/api/v2/agent/grade", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ answers, submissionId })
+        body: JSON.stringify({ answers })
       });
       const result = await resp.json();
       const box = document.createElement("div");
       box.className = "result";
-      if (!resp.ok || result.errorCode) {
+      if (result.errorCode) {
         box.innerHTML = "<b>提交失败</b> " + escapeHtml(result.message || result.errorCode);
         submit.disabled = false;
         submit.textContent = "重新提交";
@@ -957,10 +1180,6 @@ function renderQuiz(bubble, items) {
           });
         });
         box.innerHTML = lines.join("<br>");
-        for (const row of result.perQuestion || []) {
-          const original = items.find(ex => ex.exerciseId === row.exerciseId) || {};
-          appendQuestionSources(box, row, original);
-        }
         // 解析、掌握度、计划、平台评估 → 作为一条独立回答进入对话流
         if (result.reply) {
           const reply = document.createElement("div");
@@ -975,7 +1194,7 @@ function renderQuiz(bubble, items) {
         submit.textContent = "已交卷";
         submit.disabled = true;
         loadProfile();
-        await refreshWorkspace();
+        void loadPlan(result.replan?.planDiff);
       }
       card.appendChild(box);
     } catch (e) {
@@ -1004,6 +1223,7 @@ async function loadCatalog() {
   catalogState.unassigned = data.unassigned || [];
   renderCourses();
   renderPoints();
+  syncStudyCourses(catalogState.courses);
   catalogStatus(catalogState.course ? "当前课程：" + catalogState.course : "请选择一门课程，再维护知识点。");
 }
 
@@ -1040,7 +1260,7 @@ function renderCourses() {
     el.onclick = () => catalogAction(el, async () => {
       const previous = catalogState.course;
       catalogState.course = el.dataset.pick;
-      try { await loadCatalog(); await refreshWorkspace(); } catch (e) { catalogState.course = previous; throw e; }
+      try { await loadCatalog(); } catch (e) { catalogState.course = previous; throw e; }
     });
   });
   box.querySelectorAll("[data-rename-course]").forEach((el) => {
@@ -1053,7 +1273,7 @@ function renderCourses() {
         body: JSON.stringify({ courseName: name, oldName }),
       });
       if (catalogState.course === oldName) catalogState.course = name;
-      await loadCatalog(); await refreshWorkspace(); renderStudy();
+      await loadCatalog(); renderStudy();
     });
   });
   box.querySelectorAll("[data-del-course]").forEach((el) => {
@@ -1062,7 +1282,7 @@ function renderCourses() {
       await getJson("/api/v2/agent/courses/" + encodeURIComponent(el.dataset.delCourse),
                   { method: "DELETE" });
       if (catalogState.course === el.dataset.delCourse) catalogState.course = "";
-      await loadCatalog(); await refreshWorkspace(); renderStudy();
+      await loadCatalog(); renderStudy();
     });
   });
 }
@@ -1142,7 +1362,6 @@ async function addCourse() {
   catalogState.course = name;
   $("obCourse").value = ""; $("obExam").value = "";
   await loadCatalog();
-  await refreshWorkspace();
   renderStudy();
 }
 
@@ -1183,150 +1402,25 @@ $("obFile").onchange = async () => {
 $("obClose").onclick = () => hideDialog("onboard");
 
 // ------------------------------------------------------------------ 课表 / DDL 导入
-let importKind = "schedule";
-
-function openImport(kind) {
-  importKind = kind;
-  const isSchedule = kind === "schedule";
-  $("impTitle").textContent = isSchedule ? "导入课程表" : "导入作业 / 考试 DDL";
-  $("impHint").textContent = isSchedule
-    ? "每行一门课（可直接粘贴课表列表），或选一张课表截图由模型识别。"
-    : "每行一条，格式：课程 事项 截止日期。例如：数据结构 作业3 2026-12-01";
-  $("impText").placeholder = isSchedule
-    ? "数据结构\n计算机网络\n概率论"
-    : "数据结构 作业3 2026-12-01\n计算机网络 实验报告 2026-12-10\n概率论 期末考试 2026-12-25";
-  $("impFileRow").style.display = isSchedule ? "block" : "none";
-  $("impText").value = "";
-  $("impFile").value = "";
-  showDialog("importModal");
-}
-
-async function saveImport() {
-  if ($("impSave").disabled) return;
-  const kind = importKind;
-  const lines = $("impText").value.split("\n").map((s) => s.trim()).filter(Boolean);
-  const file = $("impFile").files[0];
-  $("impSave").disabled = true;
-  $("impSave").textContent = "导入中…";
-  try {
-    let resp;
-    if (!lines.length && !(kind === "schedule" && file)) throw new Error("请填写内容或选择课表截图");
-    if (kind === "schedule" && file) {
-      const imageBase64 = await imageToBase64(file);
-      resp = await fetch("/api/v2/agent/schedule", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ imageBase64 }),
-      });
-    } else if (kind === "schedule") {
-      resp = await fetch("/api/v2/agent/schedule", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ courses: lines }),
-      });
-    } else {
-      resp = await fetch("/api/v2/agent/deadlines", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text: $("impText").value }),
-      });
-    }
-    const data = await resp.json();
-    if (!resp.ok || data.errorCode) throw new Error(data.message || data.errorCode || "HTTP " + resp.status);
-
-    if (kind === importKind) hideDialog("importModal");
-    if (kind === "schedule") {
-      $("tip").textContent = "已导入 " + data.saved + " 门课程。";
-    } else {
-      $("tip").textContent = "已导入 " + data.saved + " 条 DDL" +
-        ((data.skipped || []).length ? "（" + data.skipped.length + " 行没识别到日期）" : "") + "。";
-    }
-    await refreshWorkspace();
-    renderStudy();
-  } catch (e) {
-    alert("导入失败：" + e.message);
-  } finally {
-    $("impSave").disabled = false;
-    $("impSave").textContent = "导入";
-  }
-}
-
 async function renderStudy() {
   try {
-    const data = await getJson("/api/v2/agent/study");
-    const courses = (data.courses || []).length;
-    const deadlines = data.deadlines || [];
-    if (!courses && !deadlines.length) {
-      $("study").innerHTML = '<p class="empty">添加课表和作业后，可以在这里查看最近截止。</p>';
-      return;
-    }
-    const parts = [];
-    if (courses) parts.push('<p class="study-count">已录入 ' + courses + ' 门课程</p>');
-    if (deadlines.length) {
-      const upcoming = deadlines.filter(d => d.daysLeft == null || d.daysLeft >= 0);
-      const urgent = upcoming.filter(d => d.daysLeft != null && d.daysLeft <= 3);
-      parts.push('<ul class="deadline-list">' + (upcoming.length ? upcoming : deadlines).slice(0, 3).map((d) => {
-        const days = d.daysLeft;
-        const label = days == null ? "" : (days < 0 ? "已过期" : days === 0 ? "今天截止" : days + " 天后");
-        const style = (days != null && days >= 0 && days <= 3) ? ' class="urgent"' : "";
-        return '<li><span>' + escapeHtml(d.title) + '</span><span' + style + '>' + escapeHtml((d.dueDate || "").slice(5)) + ' ' + label + '</span></li>';
-      }).join("") + '</ul>');
-      if (urgent.length) {
-        parts.push("<span style='color:#dc2626'><b>优先处理</b> " + urgent.length +
-                   " 项 3 天内截止</span>");
-      }
-    }
-    $("study").innerHTML = parts.join("");
-  } catch (e) { $("study").textContent = "课程与截止暂不可读取，可刷新后重试。"; }
-}
-
-$("btnSchedule").onclick = () => openImport("schedule");
-$("btnDeadline").onclick = () => openImport("deadlines");
-$("studyDeadline").onclick = () => openImport("deadlines");
-$("impClose").onclick = () => hideDialog("importModal");
-$("impSave").onclick = saveImport;
-
-// ------------------------------------------------------------------ 错题本
-async function openWrongbook() {
-  const list = $("wrongList");
-  list.innerHTML = "<div class='empty'>加载中…</div>";
-  showDialog("wrongModal");
-  try {
-    const data = await getJson("/api/v2/agent/wrongbook");
-    const items = data.items || [];
-    if (!items.length) {
-      list.innerHTML = "<div class='empty'>还没有错题。做完一组练习、答错的题会自动记录。</div>";
-      return;
-    }
-    list.innerHTML = items.map((row, i) =>
-      '<div class="evi" data-i="' + i + '">' +
-      '<div><b>' + (i + 1) + ". " + escapeHtml(row.stem) + "</b></div>" +
-      '<div class="src">' + escapeHtml(row.knowledgePointName || row.knowledgePointId) +
-      " · 错 " + escapeHtml(row.wrongCount) + " 次" +
-      (row.myAnswer ? " · 你选了 " + escapeHtml(row.myAnswer) : "") +
-      (row.answerKey ? " · 正确答案 " + escapeHtml(row.answerKey) : "") + "</div>" +
-      (row.explanation ? '<div class="src" style="margin-top:4px">解析：' + escapeHtml(row.explanation) + "</div>" : "") +
-      '<div style="margin-top:6px"><button class="more" data-del="' + escapeHtml(row.exerciseId) + '">移出错题本</button></div>' +
-      "</div>").join("");
-    list.querySelectorAll("[data-del]").forEach((btn) => {
-      btn.onclick = async () => {
-        btn.disabled = true;
-        try {
-          await getJson("/api/v2/agent/wrongbook/" + encodeURIComponent(btn.dataset.del), { method: "DELETE" });
-          if ($("wrongModal").classList.contains("open")) openWrongbook();
-        } catch (e) { btn.textContent = "移出失败：" + e.message; btn.disabled = false; }
-      };
-    });
-  } catch (e) {
-    list.innerHTML = "<div class='empty'>加载失败：" + escapeHtml(e.message) + "</div>";
+    const response = await getJson("/api/v2/workbench/deadlines");
+    const deadlines = response.deadlines || [];
+    $("deadlineTotal").textContent = deadlines.filter(row => row.daysLeft != null && row.daysLeft >= 0 && row.daysLeft <= 3).length;
+    window.renderDeadlineRows?.(deadlines);
+  } catch (error) {
+    $("deadlineTotal").textContent = "—";
+    $("study").textContent = "截止事项读取失败：" + error.message;
   }
 }
 
-$("wrongChip").onclick = openWrongbook;
-$("wrongClose").onclick = () => hideDialog("wrongModal");
-
-$("profileChip").onclick = showProfileOverview;
-$("scopeChip").onclick = openOnboard;
-if ($("welcomeScope")) $("welcomeScope").onclick = openOnboard;
 document.querySelectorAll("[data-q]").forEach((el) => {
-  el.onclick = () => { $("input").value = el.dataset.q; send(); };
+  el.onclick = () => {
+    if ($("btnSend").disabled) return;
+    $("input").value = el.dataset.q;
+    send();
+    $("input").focus();
+  };
 });
 $("modalClose").onclick = closeModal;
 $("modal").addEventListener("click", (e) => { if (e.target.id === "modal") closeModal(); });
@@ -1335,15 +1429,13 @@ $("messageForm").onsubmit = event => {
   event.preventDefault();
   send();
 };
-$("btnUpload").onclick = () => chooseUpload();
 $("fileInput").onchange = upload;
-$("btnPhoto").onclick = () => $("photoInput").click();
-$("photoInput").onchange = analyzePhoto;
-refreshRuntime();
-loadProfile();
-renderStudy();
 </script>
-<script src="/static/review-workbench.js"></script>
+<script src="/static/ark-views.js"></script>
+<script src="/static/ark-learning-views.js"></script>
+<script src="/static/ark-workbench.js"></script>
+<script src="/static/ark-photo.js"></script>
+<script src="/static/ark-account.js"></script>
 </body>
 </html>
 

@@ -500,8 +500,9 @@ def create_grounded_exercise(arguments: dict, ctx) -> dict:
                                       "reason": "INVALID_TERM"})
     if _gen is not None and not _gen.generation_available():
         # 即便生成能力缺失，也把"选点与题量"带出来：调用方与自检都要能看见解析结果。
+        # 报错文案只提"模型凭据"，不提具体厂商变量名——换成 MaaS 时旧文案会误导排查。
         return envelope.fail(envelope.TOOL_UNAVAILABLE,
-                             "服务器未配置出题模型（DASHSCOPE_API_KEY 缺失或无效）",
+                             "服务器未配置出题模型（需设置 LLM_BASE_URL 与 LLM_API_KEY）",
                              details={"knowledgePointId": point, "pointSource": point_source,
                                       "requestedCount": count,
                                       "reason": "LLM_UNAVAILABLE"})

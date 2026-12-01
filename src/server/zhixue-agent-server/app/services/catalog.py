@@ -69,8 +69,11 @@ def delete_course(repository, user_id: str, name: str) -> bool:
 def list_points(repository, user_id: str, course: str = "") -> list:
     """按课程列出知识点。
 
-    知识点**必须属于一门课程**：指定 course 时只返回该课程的条目，
-    未归类的单独在 `unassigned` 里返回，由前端提示用户归入某门课。
+    知识点**必须属于一门课程**：
+    - 指定 course：只返回该课程的条目；
+    - 未指定 course：**只返回"我已在学习范围里"的条目**，
+      而不是把整张全局词汇表倒出来——界面此时提示的是"请先选择课程"，
+      列一堆"未加入"的共享词汇只会让人以为这些是自己的数据。
     """
     profile = repository.get("profiles", user_id) or {}
     mine = {str(row.get("knowledgePointId")): row
@@ -85,6 +88,9 @@ def list_points(repository, user_id: str, course: str = "") -> list:
             continue
         kp_id = str(row.get("kpId") or "")
         mine_row = mine.get(kp_id) or {}
+        if not course and not mine_row:
+            # 没选课程时，不属于我的知识点不展示
+            continue
         result.append({
             "kpId": kp_id,
             "name": row.get("name") or kp_id,

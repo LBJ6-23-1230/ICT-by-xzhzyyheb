@@ -36,9 +36,9 @@
     event.preventDefault();
     const account = { loginName: $("authAccount").value, password: $("authPassword").value };
     if (registering) account.nickname = $("authNickname").value;
-    // 不发 phone：账号名注册不绑手机号（绑定走个人中心的短信验证）。
-    // 注册时顺带写入演示数据，否则新号进来一片空白，演示还得手动建课程。
-    if (registering) account.seedDemoData = true;
+    // 不发 phone、也不发 seedDemoData：
+    // 按团队约定，账号名注册只建空号（学习数据为空），手机号在个人中心单独绑定；
+    // 演示数据请用游客身份 demo-user，或注册后手动建课程。
     $("authSubmit").disabled = $("authSwitch").disabled = true;
     $("authStatus").textContent = registering ? "正在创建账号…" : "正在登录…";
     try {

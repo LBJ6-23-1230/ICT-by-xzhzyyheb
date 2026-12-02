@@ -193,7 +193,10 @@ def generate(point, count, sources, *, strict: bool = False):
             temperature=0.2,
             # 延迟主要来自输出长度：实测 2500 token 要 60–90 秒，
             # 压到 1600 左右可明显变快，而 2 道题 + 解析仍然够用。
-            max_tokens=min(3000, 650 + wanted * 450),
+            # 推理模型（如 deepseek-v4.1-flash）会先输出 reasoning_content，
+            # 预算给少了正文会被截断成空串，表现为"一道题都没生成"。
+            # 这里给足空间，宁可慢一点也不要空手而归。
+            max_tokens=min(8000, 2400 + wanted * 1200),
             response_json=True,
             request_type="grounded_exercise")
         parsed = chat_llm.extract_json(content)
@@ -201,6 +204,9 @@ def generate(point, count, sources, *, strict: bool = False):
         # 允许少于请求数量：模型给 2 道通过校验的题，比一道不给有用。
         # 只在"一道都没有"时才算失败（零题说明资料或输出确实不可用）。
         if not isinstance(rows, list) or not rows:
+            # 推理模型偶发"全是思考、没有正文"，重试一次通常就好。
+            if not strict:
+                return generate(point, count, sources, strict=True)
             return _reject("count", "期望 %d 道，实际 %s" % (
                 wanted, len(rows) if isinstance(rows, list) else "非数组"))
         if len(rows) > wanted:

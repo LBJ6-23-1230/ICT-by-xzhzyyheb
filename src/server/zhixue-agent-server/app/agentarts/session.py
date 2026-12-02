@@ -57,7 +57,8 @@ def new_feedback_id() -> str:
 
 
 # ------------------------------------------------------------------ 会话
-def bind_session(repository, *, user_id: str, chat_session_id: str, agent_id: str) -> dict:
+def bind_session(repository, *, user_id: str, chat_session_id: str, agent_id: str,
+                 purpose: str = "", course_name: str = "") -> dict:
     """按 (userId, chatSessionId) 复用或新建平台会话。
 
     同一个聊天会话必须复用同一个 `conversationId`，否则平台侧的多轮上下文会断，
@@ -66,7 +67,10 @@ def bind_session(repository, *, user_id: str, chat_session_id: str, agent_id: st
     for existing in repository.list(SESSIONS):
         if (isinstance(existing, dict)
                 and existing.get("userId") == user_id
-                and existing.get("chatSessionId") == chat_session_id):
+                and existing.get("chatSessionId") == chat_session_id
+                and existing.get("agentId") == agent_id
+                and existing.get("purpose", "") == purpose
+                and existing.get("courseName", "") == course_name):
             return existing
 
     conversation_id = new_conversation_id()
@@ -75,6 +79,8 @@ def bind_session(repository, *, user_id: str, chat_session_id: str, agent_id: st
         "userId": user_id,
         "chatSessionId": chat_session_id,
         "agentId": agent_id,
+        "purpose": purpose,
+        "courseName": course_name,
         "sessionRef": new_session_ref(),
         "createdAt": _now(),
         "lastActiveAt": _now(),
@@ -144,7 +150,7 @@ def append_events(repository, run_id: str, events: list[dict]) -> dict | None:
 
 
 def finish_run(repository, run_id: str, *, status: str, reply: str = "",
-               tools: list[str] | None = None, error: str = "") -> dict | None:
+               tools: list[str] | None = None, error: str = "", platform_run_id: str = "") -> dict | None:
     record = repository.get(RUNS, run_id)
     if not isinstance(record, dict):
         return None
@@ -155,6 +161,7 @@ def finish_run(repository, run_id: str, *, status: str, reply: str = "",
         reply=reply[:8000],
         tools=list(tools or []),
         error=error[:500],
+        platformRunId=platform_run_id[:200],
     )
     repository.save(RUNS, run_id, updated)
     return updated

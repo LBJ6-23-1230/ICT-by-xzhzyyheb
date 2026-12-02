@@ -21,10 +21,10 @@
     $("authAccount").placeholder = register ? "3 至 32 位字母、数字、点、横线或下划线" : "";
     $("authNickname").required = register;
     $("authNicknameRow").hidden = !register;
-    // 后端 /api/v1/auth/register 强制要求手机号（_PHONE_REQUIRED=True），
-    // 原表单没有入口，注册必然报"手机号不能为空"。补一个只在注册时显示的字段。
-    if ($("authPhoneRow")) $("authPhoneRow").hidden = !register;
-    if ($("authPhone")) $("authPhone").required = register;
+    // 注册只收"账号名 + 昵称 + 密码"：后端走 web_accounts.register，不会绑定手机号。
+    // 手机号在「个人中心 → 绑定或更换手机号」里走短信验证，不在这里强制。
+    if ($("authPhoneRow")) $("authPhoneRow").hidden = true;
+    if ($("authPhone")) $("authPhone").required = false;
     $("authPassword").autocomplete = register ? "new-password" : "current-password";
     $("authSubmit").textContent = register ? "创建账号并登录" : "登录";
     $("authSwitch").textContent = register ? "返回登录" : "注册空白账号";
@@ -36,9 +36,8 @@
     event.preventDefault();
     const account = { loginName: $("authAccount").value, password: $("authPassword").value };
     if (registering) account.nickname = $("authNickname").value;
-    if (registering && $("authPhone")) account.phone = $("authPhone").value.trim();
-    // 注册时顺带写入演示数据（课程/知识点/错题），否则新号进来是一片空白，
-    // 演示时还得手动建课程。后端只在"真的新建账号"时生效。
+    // 不发 phone：账号名注册不绑手机号（绑定走个人中心的短信验证）。
+    // 注册时顺带写入演示数据，否则新号进来一片空白，演示还得手动建课程。
     if (registering) account.seedDemoData = true;
     $("authSubmit").disabled = $("authSwitch").disabled = true;
     $("authStatus").textContent = registering ? "正在创建账号…" : "正在登录…";

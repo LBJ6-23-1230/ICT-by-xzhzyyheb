@@ -15,8 +15,10 @@ from __future__ import annotations
 
 import base64
 import binascii
+import hashlib
 import re
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
+from zoneinfo import ZoneInfo
 
 DATE_PATTERN = re.compile(r"(20\d{2})[-/.年](\d{1,2})[-/.月](\d{1,2})")
 MAX_IMAGE_BYTES = 5 * 1024 * 1024
@@ -117,7 +119,11 @@ def parse_deadlines(text: str) -> dict:
             skipped.append(line[:60])
             continue
         year, month, day = match.groups()
-        due = "%s-%02d-%02d" % (year, int(month), int(day))
+        try:
+            due = date(int(year), int(month), int(day)).isoformat()
+        except ValueError:
+            skipped.append(line[:60])
+            continue
         title = (line[:match.start()] + " " + line[match.end():]).strip(" ，,、;；")
         title = re.sub(r"\s{2,}", " ", title).strip()
         if not title:
@@ -152,41 +158,76 @@ def save_courses(repository, user_id: str, courses: list) -> int:
     return saved
 
 
-def save_deadlines(repository, user_id: str, items: list) -> int:
+def deadline_id(storage_key: str) -> str:
+    return hashlib.sha256(storage_key.encode()).hexdigest()[:32]
+
+
+def _deadline_date(value) -> date | None:
+    try:
+        return datetime.fromisoformat(str(value or "").strip()).date()
+    except ValueError:
+        return None
+
+
+def save_deadlines(repository, user_id: str, items: list, *, changes: list[dict] | None = None) -> int:
+    """Save valid deadlines and optionally collect the facts changed by this import."""
     saved = 0
+    pending: dict[str, tuple[dict, date]] = {}
     for item in items:
+        if not isinstance(item, dict):
+            continue
         title = str(item.get("title") or "").strip()
         due = str(item.get("dueDate") or "").strip()
-        if not title or not due:
+        due_date = _deadline_date(due)
+        if not title or due_date is None:
             continue
         key = "%s:%s:%s" % (user_id, due, title[:40])
+        course = str(item.get("courseName") or "").strip()
+        minutes = item.get("estimatedMinutes")
+        if type(minutes) is not int or not 1 <= minutes <= 1440:
+            minutes = None
         record = dict(item)
-        record.update({"userId": user_id, "title": title, "dueDate": due,
-                       "createdAt": _now()})
-        repository.save("deadlines", key, record)
+        record.update(userId=user_id, title=title, courseName=course, dueDate=due,
+                      estimatedMinutes=minutes)
+        pending[key] = (record, due_date)
         saved += 1
+
+    for key, (record, due_date) in pending.items():
+        previous = repository.get("deadlines", key) or {}
+        record["createdAt"] = previous.get("createdAt") or _now()
+        if record == previous:
+            continue
+        repository.save("deadlines", key, record)
+        if changes is not None:
+            previous_date = _deadline_date(previous.get("dueDate"))
+            changes.append(dict(deadlineId=deadline_id(key), title=record["title"],
+                                courseName=record["courseName"], dueDate=due_date.isoformat(),
+                                estimatedMinutes=record["estimatedMinutes"],
+                                previousDueDate=previous_date.isoformat() if previous_date else None))
     return saved
 
 
 def upcoming(repository, user_id: str, limit: int = 10) -> list:
     """按截止日期升序返回未过期（或最近）的 DDL。"""
-    today = datetime.now(timezone.utc).date().isoformat()
+    today = datetime.now(ZoneInfo("Asia/Shanghai")).date()
     rows = [row for row in repository.list("deadlines")
             if isinstance(row, dict) and row.get("userId") == user_id]
     rows.sort(key=lambda row: str(row.get("dueDate") or "9999"))
     result = []
-    for row in rows[:limit]:
+    for row in rows:
         due = str(row.get("dueDate") or "")
+        due_date = _deadline_date(due)
+        if due_date is None:
+            continue
         result.append({
             "title": row.get("title"),
             "courseName": row.get("courseName"),
             "dueDate": due,
             "type": row.get("type"),
             # 负数表示已过期，前端可以直接标红
-            "daysLeft": (datetime.fromisoformat(due).date()
-                         - datetime.fromisoformat(today).date()).days if due else None,
+            "daysLeft": (due_date - today).days,
         })
-    return result
+    return result[:limit]
 
 
 def courses_of(repository, user_id: str) -> list:

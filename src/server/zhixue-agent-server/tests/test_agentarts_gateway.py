@@ -6,6 +6,7 @@
 """
 import json
 from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -251,6 +252,45 @@ def test_deadline_counts_today_from_shanghai_midnight(cloud, monkeypatch):
     })
     assert response.status_code == 200
     assert response.get_json()["deadlines"][0]["daysLeft"] == 0
+
+
+def test_deadline_import_reviews_saved_deadline_once(cloud):
+    client = cloud.test_client()
+    today = datetime.now(ZoneInfo("Asia/Shanghai")).date().isoformat()
+    available = client.post("/api/v2/agent/study-context", json={"date": today, "availableMinutes": 30})
+    assert available.status_code == 200
+
+    deadline_row = {"title": "提交课程实验", "courseName": "操作系统", "dueDate": today}
+    payload = {"items": [dict(deadline_row, estimatedMinutes=10), dict(deadline_row, estimatedMinutes=20)]}
+    imported = client.post("/api/v2/agent/deadlines", json=payload)
+    assert imported.status_code == 200
+    review = imported.get_json()["review"]
+    deadlines = client.get("/api/v2/workbench/deadlines").get_json()["deadlines"]
+    deadline, = (row for row in deadlines if row["title"] == "提交课程实验")
+    assert review["trigger"] == "deadline"
+    assert review["evidenceIds"] == [deadline["deadlineId"]]
+    proposal, = (row for row in review["changes"] if row["taskId"] == deadline["deadlineId"])
+    assert proposal["after"]["minutes"] == 20
+    assert proposal["after"]["dueDate"] == today
+
+    repeated = client.post("/api/v2/agent/deadlines", json=payload)
+    assert repeated.status_code == 200
+    assert repeated.get_json()["review"]["reviewId"] == review["reviewId"]
+
+
+def test_deadline_import_reuses_legacy_timestamp_id(cloud):
+    client = cloud.test_client()
+    repo = cloud.extensions["repository"]
+    due = "2099-01-15T10:30:00"
+    old_row = {"title": "旧作业", "courseName": "操作系统", "dueDate": due, "userId": "demo-user"}
+    repo.save("deadlines", f"demo-user:{due}:旧作业", old_row)
+    before, = client.get("/api/v2/workbench/deadlines").get_json()["deadlines"]
+
+    result = client.post("/api/v2/agent/deadlines", json={"items": [dict(old_row, estimatedMinutes=15)]})
+    assert result.status_code == 200
+    after, = client.get("/api/v2/workbench/deadlines").get_json()["deadlines"]
+    assert after["deadlineId"] == before["deadlineId"]
+    assert after["estimatedMinutes"] == 15
 
 
 def test_empty_message_is_rejected_before_touching_the_platform(cloud):

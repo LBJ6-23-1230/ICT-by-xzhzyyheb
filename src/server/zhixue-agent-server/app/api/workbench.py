@@ -111,10 +111,6 @@ def save_turn(session_id, turn_id):
     return private_json(ok=True)
 
 
-def deadline_id(storage_key):
-    return hashlib.sha256(storage_key.encode()).hexdigest()[:32]
-
-
 def owned_deadlines(repo, owner):
     for key in repo.ids("deadlines"):
         row = repo.get("deadlines", key)
@@ -125,7 +121,7 @@ def owned_deadlines(repo, owner):
 def public_deadline(key, row, today):
     due_date = date.fromisoformat(str(row.get("dueDate", ""))[:10])
     return {
-        "deadlineId": deadline_id(key), "title": row.get("title"), "courseName": row.get("courseName") or "",
+        "deadlineId": study_import.deadline_id(key), "title": row.get("title"), "courseName": row.get("courseName") or "",
         "dueDate": due_date.isoformat(), "daysLeft": (due_date - today).days,
         "priority": row.get("priority") if isinstance(row.get("priority"), str) and row["priority"] in PRIORITIES else "中",
         "type": row.get("type") or "assignment",
@@ -159,7 +155,7 @@ def change_deadline(record_id):
     repo = repository()
     with repo.transaction():
         rows = list(owned_deadlines(repo, resolve_user_id(None)))
-        match = next(((key, row) for key, row in rows if deadline_id(key) == record_id), None)
+        match = next(((key, row) for key, row in rows if study_import.deadline_id(key) == record_id), None)
         if not match:
             return problem("找不到该截止事项", 404)
         key, old = match

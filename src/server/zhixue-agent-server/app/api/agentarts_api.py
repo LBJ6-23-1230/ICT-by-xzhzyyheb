@@ -696,7 +696,7 @@ def import_deadlines():
         return _error(400, "VALIDATION_ERROR", "每次最多导入300个截止日期")
     changes = []
     with _workspace_transaction(user_id) as repo:
-        saved = study_import.save_deadlines(repo, user_id, items, changes)
+        saved = study_import.save_deadlines(repo, user_id, items, changes=changes)
         if not saved:
             return _error(400, "VALIDATION_ERROR", "请填写有效的标题与日期，例如：数据结构 作业3 2026-12-01")
         if changes:

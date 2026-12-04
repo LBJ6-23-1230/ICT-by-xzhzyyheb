@@ -155,13 +155,13 @@ for item_id, value in conn.execute(\"select item_id, value from records where co
     CTX=$(curl -sk --max-time 30 -X POST "https://127.0.0.1:443/mcp" \
       -H "Content-Type: application/json" -H "X-API-Key: $MCPKEY" \
       -d "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"get_learning_context\",\"arguments\":{\"sessionRef\":\"$SREF\"}}}" 2>/dev/null)
-    UID=$(printf '%s' "$CTX" | python3 -c "
+    MCP_UID=$(printf '%s' "$CTX" | python3 -c "
 import sys,json
 t=json.loads(json.load(sys.stdin)['result']['content'][0]['text'])
 print(((t.get('data') or {}).get('userId')) or '')
 " 2>/dev/null)
-    echo "  MCP 解析 userId: ${UID:-<空>}"
-    if [ -n "$UID" ] && [ "$UID" != "demo-user" ]; then ok "MCP 绑定到联调账号，不是游客"; else bad "MCP 仍绑定到 demo-user"; fi
+    echo "  MCP 解析 userId: ${MCP_UID:-<空>}"
+    if [ -n "$MCP_UID" ] && [ "$MCP_UID" != "demo-user" ]; then ok "MCP 绑定到联调账号，不是游客"; else bad "MCP 仍绑定到 demo-user"; fi
   fi
 fi
 

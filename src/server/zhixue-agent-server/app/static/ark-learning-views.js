@@ -187,6 +187,7 @@
 
   window.lectureCourse = () => uploadCourse || coursePicker.value || $("activeCourse").value;
   function chooseLecture() {
+    ark.selectNavigationAction($("btnUpload"));
     const available = ark.courses();
     const selected = coursePicker.value || $("activeCourse").value;
     if (selected || available.length === 1) {

@@ -12,6 +12,16 @@
     left: [quarterTurn, 0], right: [-quarterTurn, 0],
     top: [halfTurn, quarterTurn], bottom: [0, -quarterTurn],
   };
+  const flagShapes = {
+    pennant:      { length: .66, hoist: .20, fly: .018, notch: 0, trim: "hem" },
+    swallowtail:  { length: .74, hoist: .25, fly: .22, notch: .25, trim: "band" },
+    burgee:       { length: .65, hoist: .24, fly: .035, notch: 0, trim: "band" },
+    ensign:       { length: .70, hoist: .27, fly: .24, notch: 0, trim: "cross" },
+    ribbon:       { length: .93, hoist: .13, fly: .082, notch: .065, trim: "hem" },
+    square:       { length: .59, hoist: .29, fly: .26, notch: 0, trim: "frame" },
+    fork:         { length: .80, hoist: .26, fly: .18, notch: .30, trim: "band" },
+    "pennant-long": { length: .86, hoist: .22, fly: .026, notch: 0, trim: "hem" },
+  };
 
   const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
   const mix = (left, right, amount) => left + (right - left) * amount;
@@ -60,7 +70,8 @@
       for (const point of points) {
         for (let axis = 0; axis < 3; axis += 1) center[axis] += point[axis] / points.length;
       }
-      renderables.push({ indices, center, depth: 0, order: renderables.length, ...appearance });
+      const flexes = points.some(point => point.flutter);
+      renderables.push({ indices, center, flexes, depth: 0, order: renderables.length, ...appearance });
     }
     const surface = (points, base, finish = 0) => {
       add(points, { fill: rgb(base, luminance(points, finish)) });
@@ -90,6 +101,25 @@
             point(rings[ring+1],edge+1), point(rings[ring+1],edge)], Array.isArray(tint) ? tint[ring] : tint);
         }
       }
+    }
+    function spar(start, end, rootRadius, tipRadius, tint, sides = 6) {
+      const delta = end.map((value, axis) => value-start[axis]);
+      const length = Math.hypot(...delta);
+      if (length < .001) return;
+      const [x,y,z] = delta.map(value => value/length);
+      const across = Math.hypot(x,z);
+      const u = across > .001 ? [z/across,0,-x/across] : [1,0,0];
+      const v = [y*u[2], z*u[0]-x*u[2], -y*u[0]];
+      const ring = (center, radius) => Array.from({length:sides}, (_, side) => {
+        const angle = side*2*Math.PI/sides;
+        return center.map((axis, index) => axis+radius*(u[index]*Math.cos(angle)+v[index]*Math.sin(angle)));
+      });
+      const root = ring(start,rootRadius), tip = ring(end,tipRadius);
+      for (let i = 0; i < sides; i += 1) {
+        const next = (i+1)%sides;
+        surface([root[i],root[next],tip[next],tip[i]],tint);
+      }
+      surface(tip,tint,-.08);
     }
 
     const form = look.hullStyle || (look.hull ? "expedition" : "sloop");
@@ -260,11 +290,12 @@
     const gaff = clothStyle === "gaff";
     function sail(bottom, top, lower, upper, billow, jib = false) {
       const cloth = (t,u) => [
-        Math.sin(u*Math.PI)*billow*(.70+Math.sin(t*Math.PI)*.30)+.021*u,
-        mix(bottom[0],top[0],t) + .06*Math.sin(u*Math.PI)*(1-t),
+        Math.sin(u*Math.PI)*billow*(.66+Math.sin(t*Math.PI)*.34)+.035*u*(1-t),
+        mix(bottom[0],top[0],t)+.066*Math.sin(u*Math.PI)*(1-t),
         mix(bottom[1],top[1],t)+mix(lower,upper,t)*u,
       ];
-      const rows = 9, cols = 6;
+      const rows = 10, cols = 7;
+      const shade = blend(sailTone, "#464b41", .27);
       for (let row = 0; row < rows; row += 1) {
         for (let col = 0; col < cols; col += 1) {
           const t = row/rows, next = (row+1)/rows, u = col/cols, upper = (col+1)/cols;
@@ -272,83 +303,144 @@
           if (clothStyle === "panel" && row < 2) tint = blend(sailTone, jib ? "#ba9c68" : "#386663", .55);
           if (clothStyle === "seam" && col === 1) tint = blend(sailTone, "#f9f4d5", .43);
           if (clothStyle === "reef" && row < 3 && row % 2 === 0) tint = blend(sailTone, "#314f61", .40);
-          if (clothStyle === "wing" && col < 2) tint = blend(sailTone,"#12365b",.33);
+          if (clothStyle === "wing" && col < 2) tint = blend(sailTone,"#36586e",.32);
           surface([cloth(t,u),cloth(t,upper),cloth(next,upper),cloth(next,u)],tint,.08+Math.cos(u*Math.PI)*.05);
         }
       }
       for (const t of [0,.3,.61,.83,1]) {
-        line(Array.from({length:9}, (_, i) => cloth(t,i/8)),t === 0 || t === 1 ? "#b7a382" : "#b9ad95",t === 0 ? 1.13 : .62);
+        line(Array.from({length:9}, (_, i) => cloth(t,i/8)),shade,t === 0 ? 1.06 : .57);
       }
       for (const u of [0,1]) {
-        line(Array.from({length:12}, (_, i) => cloth(i/11,u)),"#bbab88",.90);
+        line(Array.from({length:12}, (_, i) => cloth(i/11,u)),shade,.83);
       }
+      return cloth;
     }
     const mainsail = [1.10,mastZ+.028];
     const raised = clothStyle === "reef" ? .25 : 0;
     const hasForemast = schooner || clothStyle === "twin";
     const foremast = 1.12;
     const foremastTop = schooner ? 2.85 : 2.48;
-    sail([mainsail[0]+raised,mainsail[1]],[mastTop-.18,mastZ-.05],
+    const mainCloth = sail([mainsail[0]+raised,mainsail[1]],[mastTop-.18,mastZ-.05],
       rear-mastZ+(clothStyle === "triangle" ? .60 : .27),gaff ? -.77 : -.035,clothStyle === "wing" ? .51 : .31);
     if (hasForemast) {
       sail([.91,bow-.25],[foremastTop-.16,foremast+.09],-(bow-foremast-.45),-.028,.19,true);
       turning([0,.48,foremast],[[0,.043],[1.16,.032],[foremastTop-.48,.021]],"#8d6743");
-      sail([1.02,foremast],[foremastTop-.12,foremast-.03],-.74,-.055,.18);
-      line([[0,1.00,foremast],[0,1.00,foremast-.79]],"#a58962",1.35);
+      const foreCloth = sail([1.02,foremast],[foremastTop-.12,foremast-.03],-.74,-.055,.18);
+      const [x,y,z] = foreCloth(0,1);
+      spar([0,1.00,foremast],[x,y-.022,z-.046],.025,.013,"#a58962");
+      line([[x,y,z],[x,y-.027,z-.041]],"#b89d6f",.83);
     } else {
       sail([.91,bow-.25],[mastTop-.52,mastZ+.18],-(bow-mastZ-(clothStyle === "jib" ? .24 : .53)), -.017,.24,true);
     }
-    line([[0,1.07,mastZ],[0,1.13,rear+.24]],"#957252",1.9);
-    if (gaff) line([[0,mastTop-.2,mastZ],[0,mastTop-.15,mastZ-.83]],"#99744d",1.8);
-    line([[0,.78,bow-.29],[0,1.0,bow+.47]],"#b28753",2.3);
+    const [clewX,clewY,clewZ] = mainCloth(0,1);
+    spar([0,clewY-.035,mastZ],[clewX,clewY-.035,clewZ-.067],.034,.016,"#957252");
+    line([[clewX,clewY,clewZ],[clewX,clewY-.045,clewZ-.06]],"#b89d6f",.86);
+    if (gaff) {
+      const [x,y,z] = mainCloth(1,1);
+      spar([0,mastTop-.16,mastZ],[x,y+.037,z-.043],.027,.014,"#99744d");
+      line([[x,y,z],[x,y+.039,z-.039]],"#b89d6f",.86);
+    }
+    spar([0,.78,bow-.29],[0,1.0,bow+.47],.038,.018,"#b28753");
     for (const anchor of [[0,.85,bow+.43],[0,.63,rear],[.75,.62,-.67],[-.75,.62,-.67]]) {
       line([[0,mastTop-.06,mastZ],anchor],"#a29478",.7);
     }
     for (const side of [-1,1]) {
       line([[side*.68,.56,.92],[side*.58,.67,.68],[0,1.12,mastZ]],"#c6ae83",.76);
     }
-    const flagStyle = look.flagStyle || "pennant";
-    const longBanner = ["ribbon", "pennant-long"].includes(flagStyle);
-    const pennant = (t,bottom) => [.12*Math.sin(Math.PI*t*1.2),mastTop+.04-Math.sin(t*5)*.039-bottom,
-      mastZ-t*(longBanner ? .79 : .58)];
-    const bottom = flagStyle === "swallowtail" ? [.22,.21,.16,.22,.21] : flagStyle === "burgee" ?
-      [.205,.177,.132,.085,.036] : ["ensign","square"].includes(flagStyle) ? [.22,.22,.22,.22,.22] :
-        flagStyle === "ribbon" ? [.09,.09,.08,.078,.065] : flagStyle === "fork" ? [.18,.16,.17,.081,.15] :
-          [.145,.11,.072,.047,.012];
-    for (let i = 0; i < 4; i += 1) {
-      const t = i/4, next = (i+1)/4;
-      surface([pennant(t,0),pennant(next,0),pennant(next,bottom[i+1]),pennant(t,bottom[i])],banner,.07);
+    const flag = Object.hasOwn(flagShapes, look.flagStyle) ? flagShapes[look.flagStyle] : flagShapes.pennant;
+    const flagTop = mastTop-.025;
+    const flagHoistZ = mastZ-.023;
+    const flagHem = blend(banner, "#403932", .28);
+    const flagTrim = blend(banner, flag.trim === "cross" ? "#3d7068" : "#f1e1bc", .53);
+    const flagColumns = 12;
+    const flagRows = 7;
+    const flagEdges = [0,.06,.26,.44,.56,.74,.94,1];
+    function flagPoint(column, row, side) {
+      const t = column/flagColumns;
+      const v = flagEdges[row];
+      const flyHeight = mix(flag.hoist, flag.fly, t);
+      const cleft = flag.notch*(1-Math.abs(2*v-1));
+      const bend = Math.sin(t*8.5-v*.75)*.095*Math.sin(t*Math.PI*.72);
+      const point = [bend+side*.007,
+        flagTop-(flag.hoist-flyHeight)*.34-v*flyHeight-.04*t*t+.034*Math.sin(t*6.7)*t,
+        flagHoistZ-flag.length*t+cleft*t*t];
+      // The hoist is fixed. Only the cloth away from the mast flexes under way.
+      point.flutter = [t*6.9-v*.7, t**1.4];
+      return point;
     }
-    line([pennant(0,.09),pennant(.19,.09),pennant(.34,.074)],"#ebdfae",1.2);
-    if (flagStyle === "ensign") {
-      line([pennant(.16,.025),pennant(.18,.188)],"#eae3c8",2);
-      line([pennant(.05,.108),pennant(.72,.108)],"#eae3c8",2);
+    const flagLayers = [-1,1].map(side => Array.from({length:flagColumns+1}, (_, column) =>
+      Array.from({length:flagRows+1}, (_, row) => flagPoint(column, row, side))));
+    for (let column = 0; column < flagColumns; column += 1) {
+      for (let row = 0; row < flagRows; row += 1) {
+        let tint = banner;
+        if (column === 0 || row === 0 || row === flagRows-1) tint = flagHem;
+        else if ((flag.trim === "band" && row === 3) ||
+                 (flag.trim === "cross" && (row === 3 || column === 3)) ||
+                 (flag.trim === "frame" && (row === 1 || row === 5 || column === 10))) tint = flagTrim;
+        for (const [side, layer] of flagLayers.entries()) {
+          const foldShade = Math.cos((column+.5)*8.5/flagColumns-.32)*.11;
+          const faceTint = side === 0 ? blend(tint, "#534939", .09) : tint;
+          surface([layer[column][row], layer[column+1][row],
+            layer[column+1][row+1], layer[column][row+1]], faceTint, foldShade);
+        }
+      }
+      for (const row of [0, flagRows]) {
+        surface([flagLayers[0][column][row], flagLayers[0][column+1][row],
+          flagLayers[1][column+1][row], flagLayers[1][column][row]], flagHem);
+      }
     }
+    for (const column of [0, flagColumns]) {
+      for (let row = 0; row < flagRows; row += 1) {
+        surface([flagLayers[0][column][row], flagLayers[0][column][row+1],
+          flagLayers[1][column][row+1], flagLayers[1][column][row]], flagHem);
+      }
+    }
+    for (const height of [flagTop-.009, flagTop-flag.hoist+.012]) {
+      turning([0,height,mastZ],[[0,.027],[.008,.031],[.017,.027]],brass,9);
+    }
+    line([[0,flagTop,mastZ-.03],[0,flagTop-flag.hoist,mastZ-.03]],"#bfa681",.75);
 
     if (look.lamp) {
-      const lamp = color(look.lamp,"#edc67c");
+      const lens = color(look.lamp,"#edc67c");
+      const shade = blend(lens,"#514b38",.27);
+      const glint = blend(lens,"#fff5d6",.36);
+      const hardware = blend(bronze,"#273c39",.39);
       const lampStyle = look.lampStyle || "lantern";
-      const z = bow-.38;
-      const raisedLight = lampStyle === "signal" ? .155 : 0;
-      for (const x of lampStyle === "twin" ? [-.16,.16] : [0]) {
-        const y = deck(x,z)[1]+.04+raisedLight;
-        turning([x,y-.12,z],[[0,.066],[.085,.047],[.12,.071]],bronze);
+      const signal = lampStyle === "signal";
+      const twin = lampStyle === "twin";
+      const beacon = lampStyle === "beacon";
+      const z = bow-(twin ? .56 : .44);
+      const count = lampStyle === "cage" || beacon ? 8 : 6;
+      for (const x of twin ? [-.135,.135] : [0]) {
+        // The foot follows the deck at this mounting point, including on the high bow.
+        const base = deck(x,z)[1];
+        const stem = signal ? .17 : .061;
+        turning([x,base-.011,z],[[0,.084],[.019,.084],[.031,.061],[stem,.036],[stem+.014,.075]],
+          [hardware,brass,hardware,brass],10);
+        const y = base+stem+.014;
         if (lampStyle === "globe") {
-          turning([x,y,z],[[0,.044],[.037,.082],[.107,.086],[.16,.053],[.169,.022]],lamp,10);
-        } else if (lampStyle === "signal") {
-          turning([x,y,z],[[0,.04],[.04,.071],[.12,.10],[.17,.044],[.19,.015]], [bronze,lamp,lamp,bronze],8);
-          line([[x,.58,z],[x,y-.1,z]],bronze,1.7);
+          turning([x,y,z],[[0,.046],[.025,.069],[.059,.087],[.112,.086],[.146,.064],[.163,.041]],
+            [shade,lens,lens,glint,lens],14);
+          turning([x,y+.155,z],[[0,.048],[.013,.051],[.025,.038],[.034,.015],[.042,0]],
+            [hardware,brass,hardware,brass],10);
         } else {
-          turning([x,y,z],[[0,.067],[.025,.070],[lampStyle === "beacon" ? .19 : .145,.065],[.21,.075],[.25,.027]],
-            [brass,lamp,lamp,bronze],lampStyle === "beacon" ? 10 : 6);
-          for (const side of lampStyle === "cage" ? [-1,1] : [1]) {
-            line([[x+side*.05,y+.02,z-.035],[x+side*.052,y+.153,z-.035]],bronze,.83);
+          const radius = signal ? .084 : twin ? .049 : .068;
+          const height = beacon ? .16 : signal ? .109 : twin ? .088 : .122;
+          turning([x,y,z],[[0,radius+.011],[.016,radius+.011],[.023,radius*.78]],[hardware,brass],count*2);
+          turning([x,y+.016,z],[[0,radius*.72],[height*.22,radius*.78],[height*.74,radius*.78],[height,radius*.7]],
+            [shade,lens,glint],count*2);
+          turning([x,y+height+.01,z],[[0,radius+.012],[.014,radius+.012],[.027,radius*.91],
+            [.057,radius*.31],[.069,.013],[.075,0]],[brass,hardware,hardware,brass,hardware],count*2);
+          for (let index = 0; index < count; index += 1) {
+            const angle = index*2*Math.PI/count;
+            const dx = Math.cos(angle)*radius, dz = Math.sin(angle)*radius;
+            spar([x+dx,y+.012,z+dz],[x+dx*.95,y+height+.018,z+dz*.95],.009,.008,hardware,4);
           }
         }
       }
     }
     return { renderables, vertices, start, end, projectedX: new Float32Array(vertices.length),
-      projectedY: new Float32Array(vertices.length) };
+      projectedY: new Float32Array(vertices.length), projectedDepth: new Float32Array(vertices.length) };
   }
 
   function mount(canvas, {onHeading = () => {}, onView = () => {}} = {}) {
@@ -362,7 +454,9 @@
     function frameGeometry(width,height,ca,sa,cp,sp) {
       if (fit?.width === width && fit?.height === height) return fit;
       let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
-      for (const [x,y,z] of parts.vertices) {
+      for (const vertex of parts.vertices) {
+        if (vertex.flutter) continue;
+        const [x,y,z] = vertex;
         const altitude = y-1.58;
         const forward = z*ca-x*sa;
         const lens = 18/(18-(altitude*sp+forward*cp));
@@ -445,21 +539,36 @@
           }
         }
       }
-      const { vertices, projectedX, projectedY, renderables } = parts;
+      const { vertices, projectedX, projectedY, projectedDepth, renderables } = parts;
       const depthX = sr*sp-cr*sa*cp, depthY = cr*sp+sr*sa*cp, depthZ = ca*cp;
       const depthOffset = (bob-1.58)*sp;
       for (let index = 0; index < vertices.length; index += 1) {
-        const [x,y,z] = vertices[index];
+        const vertex = vertices[index];
+        let [x,y,z] = vertex;
+        if (animated && vertex.flutter) {
+          const [phase, flex] = vertex.flutter;
+          const gust = time*6.2-phase;
+          x += Math.sin(gust)*flex*.057;
+          y += Math.sin(gust+.65)*flex*.028;
+        }
         const leanX = x*cr-y*sr;
         const leanY = x*sr+y*cr+bob-1.58;
         const forward = z*ca-leanX*sa;
-        const lensScale = 18*scale/(18-(x*depthX+y*depthY+z*depthZ+depthOffset));
+        const depth = x*depthX+y*depthY+z*depthZ;
+        if (vertex.flutter) projectedDepth[index] = depth;
+        const lensScale = 18*scale/(18-depth-depthOffset);
         projectedX[index] = centerX+(leanX*ca+z*sa)*lensScale;
         projectedY[index] = centerY-(leanY*cp-forward*sp)*lensScale;
       }
       for (const part of renderables) {
         const [x,y,z] = part.center;
-        part.depth = x*depthX+y*depthY+z*depthZ;
+        if (animated && part.flexes) {
+          let depth = 0;
+          for (const index of part.indices) depth += projectedDepth[index];
+          part.depth = depth/part.indices.length;
+        } else {
+          part.depth = x*depthX+y*depthY+z*depthZ;
+        }
       }
       renderables.sort((left,right) => left.depth-right.depth || left.order-right.order);
       context.lineJoin = "round";

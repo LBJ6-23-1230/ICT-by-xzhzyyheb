@@ -35,6 +35,14 @@
   }
   window.showWorkNotice = showNotice;
 
+  function selectNavigation(button, current) {
+    nav.querySelector('[aria-current]')?.removeAttribute("aria-current");
+    if (!button) return;
+    button.setAttribute("aria-current", current);
+    const group = button.closest("details");
+    if (group) group.open = true;
+  }
+
   function showPage(page, source, focus = true) {
     const panel = areas.find(area => area.dataset.screen === page);
     if (!panel) return;
@@ -44,12 +52,7 @@
     const selected = source && nav.contains(source) ? source :
       nav.querySelector(page === "agent" ? '[data-agent="' + CSS.escape(source?.dataset.agent || "planner") + '"]' :
         '[data-page="' + page + '"]');
-    nav.querySelectorAll('[aria-current]').forEach(button => button.removeAttribute("aria-current"));
-    if (selected) {
-      selected.setAttribute("aria-current", "page");
-      const group = selected.closest("details");
-      if (group) group.open = true;
-    }
+    selectNavigation(selected, "page");
     $("sideRail").removeAttribute("data-mobile-open");
     $("railToggle").setAttribute("aria-expanded", "false");
     if (focus) (panel.querySelector(".screen-title h1") || ($("chatPage").classList.contains("has-chat") ? $("input") : $("chatHeading")))?.focus();
@@ -378,6 +381,7 @@
     importKind = kind;
     invalidateImport();
     const schedule = kind === "schedule";
+    selectNavigation($(schedule ? "btnSchedule" : "btnDeadline"), "true");
     $("impTitle").textContent = schedule ? "导入课表" : "导入截止";
     $("impHint").textContent = schedule ? "支持课表截图、CSV、JSON 和逐行课程名，检查预览后确认。" :
       "支持 CSV、JSON，或逐行输入「课程 事项 YYYY-MM-DD」，检查预览后确认。";
@@ -621,6 +625,7 @@
 
   window.Ark = {
     showPage, showNotice, http, notice, syncCourses, courses: () => courses, bindModal, showChatPrompt, working,
+    selectNavigationAction: button => selectNavigation(button, "true"),
     openPlanSettings: () => openAgent("planner"),
   };
   nav.onclick = event => {

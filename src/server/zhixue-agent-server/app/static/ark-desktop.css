@@ -53,7 +53,7 @@ button.primary:hover:not(:disabled) { background: #164643; }
 .nav-items { display: grid; gap: 2px; margin: 1px 0 3px 19px; padding-left: 7px; border-left: 1px solid #c8d9d5; }
 .nav-items button { min-height: 38px; padding: 7px 9px; text-align: left; border: 1px solid transparent; background: transparent; font-size: .88rem; }
 .nav-items button:hover { background: #e4eeeb; }
-#workNav button[aria-current="page"] { border-color: #cfdfd9; background: #dcebe5; color: #164a46; font-weight: 700; }
+#workNav button:is([aria-current="page"], [aria-current="true"]) { border-color: #cfdfd9; background: #dcebe5; color: #164a46; font-weight: 700; }
 #personalChip { flex-shrink: 0; margin-top: auto; border-top-color: #d3dfdb; }
 .rail-toggle { display: none; }
 #workspaceMain { width: min(100%, 1320px); padding: 20px clamp(17px,3.5vw,52px) 38px; }

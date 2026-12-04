@@ -81,7 +81,6 @@
 }
 .ark-camera-views button:hover, .ark-camera-views button[aria-pressed="true"] { color: #214e46; background: #e3f2eb; border-color: #e3f2eb; }
 .ark-camera-views button:focus-visible { outline-color: #fff4db; }
-.ark-nav-group { flex-shrink: 0; }
 .ark-sea-points { position: absolute; inset: 23% 2% 4%; pointer-events: none; list-style: none; margin: 0; padding: 0; }
 .ark-sea-points li {
   position: absolute; top: var(--mark-y); left: var(--mark-x); transform: translate(-50%, -50%);

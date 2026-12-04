@@ -1,6 +1,5 @@
 """Durable focus facts: execution time and self-report never imply mastery."""
 
-from copy import deepcopy
 from datetime import datetime, timezone
 import hashlib
 import math
@@ -119,36 +118,24 @@ def persist_focus_session(repository, owner, session):
         if previous["session"] != session:
             raise ValueError("this focus event ID was already used for different facts")
         return previous["response"]
+    from app.repositories.staged_repository import StagedRepository
+    from app.services import ark_rewards, plan_progress
+
+    staged = StagedRepository(repository)
     saves = []
     matched = False
     for plan in repository.list("plans"):
         if not plan_belongs_to(plan, owner):
             continue
-        updated = deepcopy(plan)
-        changed = False
-        for task in [*updated.get("tasks", []), *updated.get("unscheduledTasks", [])]:
-            if task.get("taskId") == session.get("planTaskId"):
-                matched = True
-                if session["selfAssessment"] == "completed" and task.get("status") != "completed":
-                    task["status"] = "completed"
-                    changed = True
-        if changed:
-            completed_deferred = [t for t in updated.get("unscheduledTasks", []) if t.get("status") == "completed"]
-            updated["tasks"] = [*updated.get("tasks", []), *completed_deferred]
-            updated["unscheduledTasks"] = [t for t in updated.get("unscheduledTasks", []) if t.get("status") != "completed"]
-            if "budgetSummary" in updated:
-                summary = dict(updated["budgetSummary"])
-                from zoneinfo import ZoneInfo
-                today = datetime.now(ZoneInfo('Asia/Shanghai')).date().isoformat()
-                summary["scheduledMinutes"] = sum(t["durationMinutes"] for t in updated["tasks"] if t.get("status") != "completed" and (not updated.get('calendarDays') or t.get('scheduledDate') == today))
-                if updated.get('calendarDays'):
-                    for day in updated['calendarDays']:
-                        day['scheduledMinutes'] = sum(t['durationMinutes'] for t in updated['tasks'] if t.get('status') != 'completed' and t.get('scheduledDate') == day['date'])
-                summary["unallocatedMinutes"] = summary["availableMinutes"] - summary["scheduledMinutes"]
-                summary["unscheduledMinutes"] = sum(t["durationMinutes"] for t in updated["unscheduledTasks"])
-                updated["budgetSummary"] = summary
-            # Task progress changes state, not the schedule's plan version.
-            # Later plan writers must preserve these task IDs and statuses.
+        task_id = session.get("planTaskId")
+        planned = any(task.get("taskId") == task_id for task in plan.get("tasks", []) + plan.get("unscheduledTasks", []))
+        matched = matched or planned
+        if planned and session["selfAssessment"] == "completed":
+            task, updated = plan_progress.mark_completed(plan, task_id)
+            if not updated:
+                continue
+            ark_rewards.award(staged, owner, "task_completed", task.get("sourceDeadlineId") or task_id,
+                              task.get("knowledgePointName") or task.get("title"))
             saves.append(("plans", updated["planId"], updated))
     if matched and session['selfAssessment'] == 'completed':
         task_id = session.get('planTaskId')
@@ -170,7 +157,8 @@ def persist_focus_session(repository, owner, session):
             "occurredAt": session["endedAt"], "planTaskId": session.get("planTaskId"),
             "selfAssessment": session["selfAssessment"], "status": "recorded"}),
     ])
-    repository.apply_batch([], saves)
+    staged.apply_batch([], saves)
     from app.services.reminders import reconcile
-    reconcile(repository, owner)
+    reconcile(staged, owner)
+    staged.commit()
     return response

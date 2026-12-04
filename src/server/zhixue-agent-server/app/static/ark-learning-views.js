@@ -343,7 +343,8 @@
       ' <span class="src">' + group.items.length + ' 道</span></h3>' + group.items.map(item =>
         '<article class="archive-row"><div><strong>' + escapeHtml(item.stem) + '</strong><p class="src">' +
         escapeHtml(item.knowledgePointName || item.knowledgeGroup || "待归类") + ' · 答错 ' + (item.wrongCount || 0) +
-        ' 次 · 复练答对 ' + (item.correctCount || 0) + ' / 3</p></div><div class="archive-actions">' +
+        ' 次 · 复练答对 ' + (item.correctCount || 0) + ' / 3' + (item.correctedAt ? ' · 已订正' : '') +
+        '</p></div><div class="archive-actions">' +
         '<button data-wrong-action="detail" data-wrong-id="' + escapeHtml(item.exerciseId) + '" type="button">详情</button>' +
         (item.canAutoGrade ? '<button data-wrong-action="practice" data-wrong-id="' + escapeHtml(item.exerciseId) +
           '" type="button">重练</button>' : '') + '</div></article>').join("") + '</section>').join("") ||
@@ -353,7 +354,22 @@
   function wrongDetails(item) {
     openModal("错题详情", '<p>' + escapeHtml(item.stem) + '</p><p class="src">' +
       escapeHtml(item.explanation || "暂无解析") + '</p><div class="bar">' +
+      (item.canConfirmCorrection && !item.correctedAt ? '<button id="wrongCorrect" type="button">我已核对答案</button>' : '') +
       '<button id="wrongMove" type="button">调整课程</button><button id="wrongRemove" type="button">移出错题本</button></div>');
+    const correctButton = $("wrongCorrect");
+    if (correctButton) correctButton.onclick = async () => {
+      correctButton.disabled = true;
+      try {
+        const result = await ark.http("/api/v2/workbench/ark/wrongbook/" + encodeURIComponent(item.exerciseId) +
+          "/resolve", "POST");
+        closeModal();
+        ark.showNotice(ark.rewardText(result.rewards) || "已记录订正。");
+        void ark.readWrongbook();
+      } catch (error) {
+        correctButton.disabled = false;
+        ark.showNotice(error.message);
+      }
+    };
     $("wrongRemove").onclick = async () => {
       if (!confirm("移出这道错题？")) return;
       try {
@@ -395,6 +411,7 @@
           form.querySelectorAll("input").forEach(input => { input.disabled = true; });
           form.querySelector("button").hidden = true;
           form.querySelector("[role=status]").textContent = [note, result.explanation,
+            ark.rewardText(result.rewards),
             result.removed ? "已完成三次正确复练，本题已移出错题本。" : ""].filter(Boolean).join(" · ");
         }
         void ark.readWrongbook();

@@ -5,7 +5,7 @@ from pathlib import Path
 from dotenv import load_dotenv
 load_dotenv(Path(__file__).resolve().parents[1] / ".env", override=False, encoding="utf-8-sig")
 
-from flask import Flask, g, request
+from flask import Flask, g, make_response, redirect, request
 from flask_cors import CORS
 
 from app.api.auth import auth_api, configure_auth_repository
@@ -32,7 +32,7 @@ from app.api.workflows import configure_workflows_repository, workflows_api
 from app.api.wrong_book import configure_wrong_book_repository, wrong_book_api
 from app.api.focus import configure_focus_repository, focus_api
 from app.auth import service as auth_service
-from app.repositories.json_repository import JsonRepository
+from app.repositories.factory import open_repository, repository_path as configured_repository_path
 
 CONTRACT_VERSION = "api-contract-v0.3"
 
@@ -68,40 +68,6 @@ def _cors_origins() -> list[str]:
     if raw == "*":
         return ["*"]
     return [item.strip() for item in raw.split(",") if item.strip()]
-
-
-#: 可选持久化后端。默认 `json` —— JSON 文件可以直接肉眼查看、便于答辩演示与
-#: 人工核对；数据量增长或需要多进程时切 `sqlite`（每次只写一行，并发由数据库保证，
-#: 不再有"全量重写 + 进程内锁跨不了进程"的问题）。
-#:
-#: 切换方式：
-#:   `ZHIXUE_DB=sqlite`          → 用 `<数据目录>/repository.sqlite`
-#:   `ZHIXUE_DB=sqlite:<path>`   → 用指定的 sqlite 文件
-VALID_DB_BACKENDS = ("json", "sqlite", "postgresql")
-
-
-def _build_repository(path: Path):
-    """按 `ZHIXUE_DB` 选择仓储实现。返回的对象满足 `Repository` 抽象。"""
-    spec = (os.getenv("ZHIXUE_DB") or "json").strip()
-    backend, _, explicit = spec.partition(":")
-    backend = backend.strip().lower() or "json"
-
-    if backend not in VALID_DB_BACKENDS:
-        raise ValueError(
-            f"ZHIXUE_DB 取值非法: {spec!r}；可选 {VALID_DB_BACKENDS}（可写成 sqlite:<path>）")
-
-    if backend == "postgresql":
-        from app.repositories.postgresql_repository import PostgreSQLRepository
-        if not os.getenv("DATABASE_URL"):
-            raise RuntimeError("DATABASE_URL is required for PostgreSQL")
-        return PostgreSQLRepository(os.environ["DATABASE_URL"])
-    if backend == "sqlite":
-        from app.repositories.sqlite_repository import SQLiteRepository
-
-        target = Path(explicit.strip()) if explicit.strip() else path.with_suffix(".sqlite")
-        target.parent.mkdir(parents=True, exist_ok=True)
-        return SQLiteRepository(target)
-    return JsonRepository(path)
 
 
 def _report_repository_state(path: Path, repository) -> None:
@@ -149,11 +115,8 @@ def create_app(repository_path: str | Path | None = None) -> Flask:
     # 十几个测试账号 —— 实测源后端包的 repository.json 被这样撑到 324 KB
     # （158 个 `u-xxxxxxxxxxxx` 测试用户 + 254 个会话），而干净演示基线只要 38 KB。
     # 让联调把数据写到临时文件，交付包才能保持干净。
-    if repository_path is None:
-        repository_path = os.getenv("ZHIXUE_REPOSITORY") or None
-    path = Path(repository_path) if repository_path else Path(__file__).resolve().parents[1] / "data" / "repository.json"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    repository = _build_repository(path)
+    path = configured_repository_path(repository_path)
+    repository = open_repository(path)
     app.extensions["repository"] = repository
     app.config["DEMO_ENABLED"] = demo_enabled()
     if getattr(repository, "durable_jobs", False):
@@ -245,7 +208,7 @@ def create_app(repository_path: str | Path | None = None) -> Flask:
                             "/api/v1/auth/change-password", "/api/v1/auth/account", "/api/v1/auth/status"}):
                     return {"errorCode": "PASSWORD_SETUP_REQUIRED", "message": "请先设置登录密码", "details": None}, 403
         if not demo_enabled() and request.path.startswith("/api/"):
-            public = {"/api/agent/health", "/api/v1/auth/status", "/api/v1/auth/register",
+            public = {"/api/status", "/api/agent/health", "/api/v1/auth/status", "/api/v1/auth/register",
                       "/api/v1/auth/login", "/api/v1/auth/phone/login", "/api/v1/auth/login-or-register",
                       "/api/v1/auth/send-code", "/api/v1/auth/verify-code", "/api/v1/auth/login-with-huawei"}
             if "/demo/" in request.path or request.path.startswith("/api/v1/experiments"):
@@ -301,16 +264,20 @@ def create_app(repository_path: str | Path | None = None) -> Flask:
 
     @app.get("/")
     def service_index():
-        if request.accept_mimetypes.best == "text/html":
-            from flask import redirect
-            return redirect("/demo")
-        """根路径自描述，方便评委直接打开浏览器确认服务确实在跑。"""
+        preferred = request.accept_mimetypes.best_match(("text/html", "application/json"))
+        response = make_response(service_status()) if preferred == "application/json" else redirect("/demo")
+        response.vary.add("Accept")
+        return response
+
+    @app.get("/api/status")
+    def service_status():
+        """公开服务状态，方便部署和联调探测。"""
         from app.agent import chat_llm
         from app.agentarts import AgentArtsConfig
 
         agentarts = AgentArtsConfig.from_env()
         return {
-            "service": "知学 Mate · 统一后端",
+            "service": "知序方舟 · 统一后端",
             "contractVersion": CONTRACT_VERSION,
             "layers": {
                 "naturalLanguage": "/api/agent/chat",

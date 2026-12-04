@@ -1,0 +1,199 @@
+.auth-gate {
+  background-color: #edf4f1;
+  background-image:
+    radial-gradient(ellipse at 24% 10%, #f8fcf7 0%, transparent 52%),
+    radial-gradient(ellipse at 86% 96%, #d5e8df 0%, transparent 63%),
+    repeating-linear-gradient(0deg, #35675c0a 0 1px, transparent 1px 35px),
+    repeating-linear-gradient(90deg, #35675c0a 0 1px, transparent 1px 35px);
+}
+.auth-stage {
+  width: min(100%, 980px);
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(320px, .9fr);
+  border: 1px solid #cbded7;
+  border-radius: 22px;
+  overflow: hidden;
+  box-shadow: 0 25px 70px #244b4020, 0 2px 12px #244b400d;
+}
+.auth-stage .auth-card { align-content: center; display: grid; }
+.auth-water {
+  position: relative; overflow: hidden; min-height: 440px;
+  background: radial-gradient(ellipse at 56% 32%, #edf7ef 0%, #daebe3 45%, #bedad0 100%);
+}
+.auth-water::before {
+  content: ""; position: absolute; inset: 18% 8% 14%; border: 1px solid #ffffff80; border-radius: 50%;
+  box-shadow: 0 0 0 24px #ffffff22, 0 0 0 56px #ffffff16, 0 0 0 88px #ffffff12;
+  transform: rotate(-16deg); pointer-events: none;
+}
+#authVessel { position: absolute; inset: 0; width: 100%; height: 100%; }
+.ark-nav-icon { display: inline-block; position: relative; width: 20px; height: 21px; flex: 0 0 20px; }
+.ark-nav-icon::before {
+  content: ""; position: absolute; width: 14px; height: 11px; top: 2px; left: 3px; background: currentColor;
+  clip-path: polygon(4% 96%, 43% 9%, 43% 91%, 54% 91%, 54% 0, 100% 96%);
+}
+.ark-nav-icon::after {
+  content: ""; position: absolute; inset: 13px 1px 3px; border: 1.4px solid currentColor;
+  border-radius: 1px 1px 9px 8px; transform: skewX(-10deg);
+}
+.ark-nav-icon i { position: absolute; bottom: 0; left: 4px; right: 2px; border-bottom: 1px solid currentColor; border-radius: 60%; height: 2px; transform: rotate(-4deg); }
+.ark-title { justify-content: flex-start; gap: 9px; }
+.ark-title .ark-help {
+  border-radius: 50%; width: 27px; height: 27px; padding: 0; min-height: 0; display: grid; place-items: center;
+  font-size: .91rem; font-weight: 750; color: #295d53; background: #eaf3ef; border-color: #bbd2c8;
+}
+.ark-title .ark-help:hover { background: #d8ebe3; }
+.ark-guide h3 { font-size: 1rem; margin: 16px 0 6px; }
+.ark-guide dl { margin: 6px 0 12px; }
+.ark-guide dd { margin: 0; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ark-guide .src { margin-bottom: 0; line-height: 1.65; }
+
+.ark-layout { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(245px, 1fr); gap: 16px; align-items: start; }
+.ark-boat-panel { overflow: hidden; }
+.ark-water-stage {
+  position: relative; isolation: isolate; min-height: 447px; display: grid; grid-template-rows: auto 1fr auto auto;
+  background: linear-gradient(176deg, #e1f0e7 0 27%, #a1c8bc 44%, #568b87 75%, #386b6d 100%); overflow: hidden;
+}
+.ark-sea { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: -1; }
+.ark-boat-bar { z-index: 1; display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 14px 16px 2px; color: #214f49; }
+.ark-boat-bar strong { padding: 6px 8px; border-radius: 7px; text-shadow: 0 1px 4px #fff8; }
+.ark-ship-label { min-width: 0; display: grid; align-content: start; }
+#arkPreview { padding: 0 8px 2px; font-size: .76rem; color: #255746; overflow-wrap: anywhere; }
+.ark-boat-actions { display: flex; gap: 7px; }
+.ark-boat-bar button { display: inline-flex; align-items: center; gap: 6px; background: #f7fcfaec; font-size: .85rem; white-space: nowrap; }
+#arkSail[aria-pressed="true"] { background: #225e56; color: #fff; border-color: #225e56; }
+.ark-motion-icon { width: 9px; height: 10px; background: currentColor; clip-path: polygon(0 0, 100% 50%, 0 100%); }
+#arkSail[aria-pressed="true"] .ark-motion-icon {
+  clip-path: none; background: linear-gradient(90deg,currentColor 0 34%,transparent 34% 66%,currentColor 66%);
+}
+.ark-scene-view { position: relative; min-width: 0; }
+#arkVessel { position: relative; display: block; width: 100%; height: clamp(280px, 31vw, 338px); cursor: grab; touch-action: none; }
+#arkVessel:active { cursor: grabbing; }
+#arkVessel:focus-visible { outline: 2px solid #26645d; outline-offset: -3px; border-radius: 12px; }
+.ark-sea-legend {
+  align-self: end; display: flex; justify-content: space-between; gap: 10px; margin: 8px 15px 14px;
+  color: #eff9f3; font-size: .83rem; text-shadow: 0 1px 3px #154a48;
+}
+.ark-sea-legend > :last-child { margin-left: auto; }
+.ark-camera-views { display: flex; justify-content: center; flex-wrap: wrap; gap: 5px; padding: 0 10px 12px; }
+.ark-camera-views button {
+  min-height: 30px; padding: 3px 9px; color: #e7f4ef; background: #123e438f;
+  border: 1px solid #d7eee974; font-size: .79rem;
+}
+.ark-camera-views button:hover, .ark-camera-views button[aria-pressed="true"] { color: #214e46; background: #e3f2eb; border-color: #e3f2eb; }
+.ark-camera-views button:focus-visible { outline-color: #fff4db; }
+.ark-nav-group { flex-shrink: 0; }
+.ark-sea-points { position: absolute; inset: 23% 2% 4%; pointer-events: none; list-style: none; margin: 0; padding: 0; }
+.ark-sea-points li {
+  position: absolute; top: var(--mark-y); left: var(--mark-x); transform: translate(-50%, -50%);
+  display: flex; gap: 5px; align-items: center; max-width: min(19%, 136px); padding: 3px 7px 3px 6px; border-radius: 16px;
+  color: #244b49; background: #edf8f1ed; box-shadow: 0 2px 6px #28555325; font-size: .74rem;
+}
+.ark-sea-points li::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: #3d7d71; flex: 0 0 6px; }
+.ark-sea-points li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ark-coin-icon {
+  display: inline-block; flex: 0 0 auto; position: relative; width: 1.24em; height: 1.24em; border-radius: 50%;
+  border: 1px solid #a8732d; background: linear-gradient(145deg,#f9df9d,#e8b969 67%,#d69f48);
+  box-shadow: inset 0 0 0 2px #ffebbc9c, 0 1px 1px #88572327; vertical-align: -.22em;
+}
+.ark-coin-icon::before {
+  content: ""; position: absolute; inset: 21% 22% 31%; background: #815723;
+  clip-path: polygon(3% 100%, 45% 8%, 45% 100%, 55% 100%, 55% 0%, 97% 100%);
+}
+.ark-coin-icon::after { content: ""; position: absolute; left: 23%; right: 23%; bottom: 18%; border-bottom: 1px solid #815723; border-radius: 60%; height: 2px; }
+#arkWalletTitle { display: flex; align-items: center; gap: 7px; }
+.ark-coin-large { width: 30px; height: 30px; align-self: center; margin-right: 3px; }
+.ark-balance { display: flex; align-items: baseline; gap: 7px; margin: 0 0 4px; color: #1b5751; }
+.ark-balance strong { font-size: 2.65rem; line-height: 1.08; font-variant-numeric: tabular-nums; }
+.ark-wallet #arkRules { margin: 12px 0 0; }
+.ark-wallet #arkRules dd { margin: 0; color: #20594e; font-variant-numeric: tabular-nums; }
+
+.ark-filters { display: flex; gap: 6px; flex-wrap: wrap; margin: 0 0 13px; }
+.ark-filters button { min-height: 34px; padding: 5px 9px; font-size: .86rem; }
+.ark-filters button[aria-pressed="true"] { background: #deeee6; border-color: #a9cbbd; color: #1c564b; }
+.ark-shop { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(160px, 100%), 1fr)); gap: 10px; }
+.ark-item { display: grid; gap: 6px; border: 1px solid #d9e6df; border-radius: 12px; padding: 11px; background: #fbfdfc; }
+.ark-item[data-previewing] { border-color: #719f91; background: #edf7f1; }
+.ark-item p { margin: 0; }
+.ark-item button { width: 100%; margin-top: 4px; font-size: .86rem; }
+.ark-item .ark-item-preview {
+  display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 4px 8px; min-height: 0;
+  margin: 0; padding: 3px; text-align: left; border-color: transparent; background: transparent;
+}
+.ark-item .ark-item-preview:hover { color: #246759; background: #e4f1ea; }
+.ark-preview-label { grid-column: 1 / -1; font-size: .74rem; }
+.ark-swatch { width: 35px; height: 12px; border-radius: 6px; background: var(--swatch); border: 1px solid #253b4020; }
+.ark-swatch[data-style="trim"], .ark-swatch[data-style="stripe"] { background: linear-gradient(0deg,var(--swatch) 0 49%,#eed89c 49% 70%,var(--swatch) 70%); }
+.ark-swatch[data-slot="lamp"] { width: 21px; height: 15px; background: radial-gradient(circle,var(--swatch),#bce0d7 146%); border-color: #75938772; }
+.ark-swatch[data-style="globe"] { border-radius: 50%; width: 15px; }
+.ark-swatch[data-style="beacon"] { border-radius: 2px 2px 5px 5px; width: 12px; }
+.ark-swatch[data-slot="flag"] { border-radius: 0; clip-path: polygon(0 0,100% 50%,0 100%); }
+.ark-swatch[data-style="swallowtail"] { clip-path: polygon(0 0,100% 0,73% 50%,100% 100%,0 100%); }
+.ark-swatch[data-style="burgee"] { clip-path: polygon(0 0,100% 9%,68% 57%,100% 91%,0 100%); }
+.ark-swatch[data-slot="sails"] { height: 15px; clip-path: polygon(14% 0, 94% 100%, 0 100%); }
+.ark-swatch[data-slot="hull"] { clip-path: polygon(0 0,100% 0,80% 100%,15% 100%); }
+.ark-activity ul { list-style: none; padding: 0; margin: 0; }
+.ark-activity .record-row > :first-child { min-width: 0; overflow-wrap: anywhere; }
+.ark-activity .record-row > :last-child { flex: none; color: #235f50; }
+
+.ark-podium {
+  display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); align-items: end; gap: clamp(9px,2.2vw,21px);
+  padding: clamp(17px,3vw,30px); margin: 0 0 15px; border-radius: 16px; color: #eefaf4;
+  background: radial-gradient(ellipse at 50% 6%, #477d75 0%, transparent 66%), linear-gradient(164deg,#244d50,#173a40);
+}
+.ark-podium-card {
+  position: relative; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 9px;
+  min-height: 158px; padding: 13px 9px 17px; border: 1px solid #c0dcd258; border-radius: 42px 42px 12px 12px;
+  background: linear-gradient(#bddad129,#bddad107); text-align: center;
+}
+.ark-podium-card[data-podium="1"] {
+  grid-column: 2; grid-row: 1; min-height: 182px; border-color: #edc57b9e;
+  background: linear-gradient(#e5be744c,#e5be740e);
+}
+.ark-podium-card[data-podium="2"] { grid-column: 1; grid-row: 1; }
+.ark-podium-card[data-podium="3"] { grid-column: 3; grid-row: 1; border-color: #e4ad856b; background: linear-gradient(#e4ad8532,#e4ad850b); }
+.ark-rank-medal {
+  min-width: 25px; min-height: 25px; display: grid; place-items: center; padding: 2px 6px; border-radius: 50%;
+  color: #214f51; font-size: .82rem; font-weight: 800; background: #ddede7;
+}
+[data-podium="1"] .ark-rank-medal { background: #f1d298; color: #593f1e; }
+[data-podium="3"] .ark-rank-medal { background: #e6ba9d; color: #623f2b; }
+.ark-rank-avatar {
+  display: grid; place-items: center; flex: 0 0 auto; width: 34px; height: 34px; border-radius: 50%;
+  background: #deeee6; color: #26564d; font-weight: 700;
+}
+.ark-podium-card .ark-rank-avatar { width: 49px; height: 49px; border: 2px solid #f1f8eb8f; background: #dbeee5; font-size: 1.18rem; }
+[data-podium="1"] .ark-rank-avatar { width: 58px; height: 58px; border-color: #f9e4b8; }
+.ark-podium-name, .ark-rank-name { max-width: 100%; overflow-wrap: anywhere; }
+.ark-rank-coins { display: inline-flex; align-items: center; gap: 5px; flex: 0 0 auto; font-variant-numeric: tabular-nums; }
+.ark-podium-card .ark-rank-coins { color: #f9e1ae; }
+.ark-ranking-sr {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%);
+  white-space: nowrap; border: 0;
+}
+.ark-rank-you { display: inline-block; padding: 0 4px; border-radius: 3px; font-size: .69rem; color: #244d48; background: #ebf5eb; font-weight: 600; }
+.ark-own-rank {
+  display: flex; gap: 10px; align-items: center; justify-content: space-between; padding: 11px 16px; margin: 0 0 15px;
+  border: 1px solid #bdd8cc; border-radius: 10px; background: #e5f1e9; color: #1b5148;
+}
+.ark-own-rank > :first-child strong { margin-left: 6px; }
+.ark-rank-list { list-style: none; margin: 0; padding: 0; }
+.ark-rank-row {
+  display: grid; grid-template-columns: 34px 34px minmax(0,1fr) auto; align-items: center; gap: 9px;
+  padding: 9px 7px; border-bottom: 1px solid #e2ede7;
+}
+.ark-rank-row[data-current-user] { background: #edf6ef; border-radius: 7px; }
+.ark-rank-place { text-align: center; color: #37625c; font-variant-numeric: tabular-nums; }
+.ark-rank-paging { display: flex; align-items: center; justify-content: flex-end; gap: 10px; margin-top: 12px; }
+@media (max-width: 760px) {
+  .auth-stage { grid-template-columns: 1fr; max-width: 460px; }
+  .auth-water { min-height: 180px; }
+  .ark-layout { grid-template-columns: 1fr; }
+}
+@media (max-width: 460px) {
+  .ark-boat-bar { padding-inline: 9px; gap: 3px; }
+  .ark-boat-bar button { padding-inline: 6px; font-size: .77rem; }
+  .ark-sea-points li { font-size: .68rem; padding-inline: 3px; }
+  .ark-camera-views button { padding-inline: 7px; }
+  .ark-podium { padding: 13px 9px; }
+  .ark-podium .ark-rank-coins { font-size: .82rem; }
+}

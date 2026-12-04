@@ -6,8 +6,8 @@ from app.domain.assessment import AssessmentResult
 from app.tools.plan_tools import create_plan_history, should_replan
 
 
-def replan_request(assessment: AssessmentResult) -> dict:
-    point = assessment.remediation_knowledge_point()
+def replan_request(assessment: AssessmentResult, *, target_point: str | None = None) -> dict:
+    point = target_point if target_point is not None else assessment.remediation_knowledge_point()
     score = round(assessment.per_knowledge_accuracy.get(point, 1) * 100, 2)
     state = {"knowledgePointId": point,
              "masteryScore": assessment.per_knowledge_mastery.get(point, assessment.suggested_new_mastery),

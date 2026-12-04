@@ -13,7 +13,7 @@ from zoneinfo import ZoneInfo
 from flask import Blueprint, current_app, jsonify, request
 
 from app.api.identity import current_user_id, resolve_user_id
-from app.services import catalog, study_import
+from app.services import ark_rewards, catalog, study_import
 
 workbench_api = Blueprint("workbench", __name__, url_prefix="/api/v2/workbench")
 TURNS = "workbench_turns"
@@ -27,7 +27,7 @@ def repository():
 
 
 def problem(message, status=400):
-    return jsonify(errorCode={400: "VALIDATION_ERROR", 404: "NOT_FOUND", 409: "CONFLICT",
+    return jsonify(errorCode={400: "VALIDATION_ERROR", 401: "UNAUTHORIZED", 404: "NOT_FOUND", 409: "CONFLICT",
                               502: "MODEL_ERROR", 503: "MODEL_UNAVAILABLE"}[status],
                    message=message), status
 
@@ -126,6 +126,7 @@ def public_deadline(key, row, today):
         "priority": row.get("priority") if isinstance(row.get("priority"), str) and row["priority"] in PRIORITIES else "中",
         "type": row.get("type") or "assignment",
         "estimatedMinutes": row.get("estimatedMinutes"),
+        "completed": bool(row.get("completedAt")),
     }
 
 
@@ -165,6 +166,131 @@ def change_deadline(record_id):
                        courseName=trimmed(data.get("courseName"), 60))
         repo.save("deadlines", key, changed)
     return jsonify(deadline=public_deadline(key, changed, datetime.now(ZoneInfo("Asia/Shanghai")).date()))
+
+
+@workbench_api.get("/ark")
+def ark_state():
+    owner = current_user_id()
+    if not owner:
+        return problem("请登录后打开我的方舟", 401)
+    repo = repository()
+    with repo.transaction(user_id=owner):
+        return private_json(**ark_rewards.state(repo, owner))
+
+
+@workbench_api.get("/ark/leaderboard")
+def ark_leaderboard():
+    owner = current_user_id()
+    if not owner:
+        return problem("请登录后查看方舟排名", 401)
+    try:
+        page = int(request.args.get("page", "1"))
+        repo = repository()
+        with repo.transaction():
+            return private_json(**ark_rewards.leaderboard(repo, owner, page=page))
+    except ValueError:
+        return problem("请输入有效的页码")
+
+
+@workbench_api.post("/ark/unlock")
+@workbench_api.post("/ark/equip")
+def customize_ark():
+    owner = current_user_id()
+    if not owner:
+        return problem("请登录后装扮方舟", 401)
+    repo = repository()
+    values = body()
+    buy = request.path.endswith("/unlock")
+    if "itemId" not in values:
+        return problem("请选择需要更换的装饰")
+    with repo.transaction(user_id=owner):
+        try:
+            return private_json(**ark_rewards.customize(repo, owner, values.get("slot"), values["itemId"], buy=buy))
+        except ValueError as error:
+            return problem(str(error))
+        except PermissionError as error:
+            return problem(str(error), 409)
+
+
+@workbench_api.post("/deadlines/<record_id>/complete")
+@workbench_api.post("/plan-tasks/<record_id>/complete")
+def complete_study_task(record_id):
+    from app.repositories.staged_repository import StagedRepository
+    from app.services import plan_progress, plan_review, reminders
+    from app.tools.profile_merge import PROFILE_LOCK
+
+    owner = current_user_id()
+    if not owner:
+        return problem("请登录后记录任务进度", 401)
+    repo = repository()
+    is_deadline = "/deadlines/" in request.path
+    with PROFILE_LOCK, repo.transaction(user_id=owner):
+        staged = StagedRepository(repo)
+        plan = plan_review.current_plan(staged, owner)
+        task_set = plan.get("tasks", []) + plan.get("unscheduledTasks", [])
+        task = next((row for row in task_set if row.get("taskId") == record_id), None)
+        deadline_id = record_id if is_deadline else (task or {}).get("sourceDeadlineId")
+        match = next(((key, row) for key, row in owned_deadlines(staged, owner)
+                      if study_import.deadline_id(key) == deadline_id), None) if deadline_id else None
+        if (is_deadline and match is None) or (not is_deadline and task is None):
+            return problem("找不到该学习任务", 404)
+        if task and task.get("status") in ("cancelled", "deleted"):
+            return problem("该任务已取消", 409)
+        result = dict(rewards=[])
+        changed = False
+        if task:
+            _, updated = plan_progress.mark_completed(plan, record_id)
+            if updated:
+                staged.save("plans", updated["planId"], updated)
+                manual = staged.get("study_tasks", record_id)
+                if manual and manual.get("userId") == owner:
+                    staged.save("study_tasks", record_id, dict(manual, status="completed"))
+                changed = True
+        if match:
+            key, row = match
+            if not row.get("completedAt"):
+                row["completedAt"] = datetime.now(timezone.utc).isoformat()
+                staged.save("deadlines", key, row)
+                previous = plan_review.latest(staged, owner)
+                if previous and previous["status"] in ("proposed", "needs_time"):
+                    facts = dict(previous["facts"])
+                    facts["deadlines"] = [item for item in facts.get("deadlines", [])
+                                          if item["deadlineId"] != deadline_id]
+                    plan_review.prepare(staged, owner, previous["trigger"], facts, refreshing=True)
+                changed = True
+            result["deadline"] = public_deadline(key, row, plan_review.today())
+        if changed:
+            title = (result.get("deadline") or {}).get("title") or (task or {}).get("knowledgePointName")
+            reward = ark_rewards.award(staged, owner, "task_completed", deadline_id or record_id, title)
+            if reward:
+                result["rewards"].append(reward)
+            reminders.reconcile(staged, owner)
+            staged.commit()
+        return private_json(**result)
+
+
+@workbench_api.post("/ark/wrongbook/<exercise_id>/resolve")
+def confirm_wrongbook_correction(exercise_id):
+    from app.repositories.staged_repository import StagedRepository
+    owner = current_user_id()
+    if not owner:
+        return problem("请登录后记录错题订正", 401)
+    repo = repository()
+    with repo.transaction(user_id=owner):
+        key = f"{owner}:{exercise_id}"
+        row = repo.get("wrong_book", key)
+        if not row or row.get("userId") != owner:
+            return problem("找不到该错题", 404)
+        if row.get("options") and row.get("answerKey"):
+            return problem("请通过重练核对答案", 409)
+        if not row.get("answerKey") or not row.get("explanation"):
+            return problem("请先补齐答案和解析", 409)
+        staged = StagedRepository(repo)
+        reward = ark_rewards.award(staged, owner, "wrong_solved", exercise_id, row.get("stem"))
+        if not row.get("correctedAt"):
+            staged.save("wrong_book", key, dict(row, correctedAt=datetime.now(timezone.utc).isoformat()))
+        staged.commit()
+        return private_json(rewards=[reward] if reward else [])
 
 
 def structured_rows(content, kind):

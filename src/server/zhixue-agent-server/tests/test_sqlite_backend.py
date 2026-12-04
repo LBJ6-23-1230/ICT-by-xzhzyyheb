@@ -38,6 +38,26 @@ from app import create_app
 from app.repositories.json_repository import JsonRepository
 from app.repositories.sqlite_repository import SQLiteRepository
 
+
+def test_json_replace_retries_transient_windows_file_lock(tmp_path, monkeypatch):
+    repository = JsonRepository(tmp_path / "locked.json")
+    original_replace = os.replace
+    attempts = 0
+
+    def replace(source, destination):
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            error = PermissionError("temporary file lock")
+            error.winerror = 5
+            raise error
+        original_replace(source, destination)
+
+    monkeypatch.setattr(os, "replace", replace)
+    repository.save("records", "first", {"value": 1})
+    assert attempts == 2
+    assert json.loads(repository.path.read_text(encoding="utf-8"))["records"]["first"] == {"value": 1}
+
 SERVER_DIR = Path(__file__).resolve().parents[1]
 PROJECT_ROOT = SERVER_DIR.parents[1]
 

@@ -206,17 +206,14 @@ button.primary:hover:not(:disabled) { background: #164643; }
 .icon-person::after { left: 4px; right: 4px; bottom: 3px; height: 8px; border: 1.6px solid currentColor; border-radius: 8px 8px 3px 3px; }
 
 .auth-gate { min-height: 100dvh; padding: 32px 20px; display: grid; place-items: center; background: #edf4f1; }
-.auth-card {
-  width: min(100%, 414px); min-width: 0; padding: clamp(21px,4vw,34px);
-  background: #fff; border: 1px solid #d2e2dc; border-radius: 19px;
-  box-shadow: 0 18px 48px #244b4010;
-}
+.auth-card { min-width: 0; padding: clamp(26px,4vw,46px); background: #fff; }
 .auth-brand { display: flex; align-items: center; gap: 11px; font-size: 1.04rem; font-weight: 760; color: #205957; }
 .auth-brand > span > span { display: block; margin-top: 3px; font-size: .76rem; font-weight: 500; color: var(--muted); }
 .auth-card h1 { margin: 25px 0 17px; font-size: 1.55rem; }
 #authForm .field-label { margin-bottom: 12px; }
-#authSubmit { width: 100%; min-height: 42px; }
-.auth-swap { margin-top: 8px; padding: 6px 1px; border: 0; background: none; color: var(--brand); text-decoration: underline; text-underline-offset: 4px; }
+#authSubmit, .auth-swap { width: 100%; min-height: 44px; font-weight: 700; font-size: 1rem; }
+.auth-swap { margin-top: 8px; background: #e2eee8; border-color: #cfdfd7; color: #225751; }
+.auth-swap:hover { background: #d3e7df; border-color: #a9c9bf; }
 
 .skill-control { position: relative; }
 .menu-plus { font-weight: 750; }

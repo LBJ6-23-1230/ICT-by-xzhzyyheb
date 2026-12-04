@@ -187,6 +187,7 @@ def save_deadlines(repository, user_id: str, items: list, *, changes: list[dict]
         if type(minutes) is not int or not 1 <= minutes <= 1440:
             minutes = None
         record = dict(item)
+        record.pop("completedAt", None)
         record.update(userId=user_id, title=title, courseName=course, dueDate=due,
                       estimatedMinutes=minutes)
         pending[key] = (record, due_date)
@@ -195,6 +196,8 @@ def save_deadlines(repository, user_id: str, items: list, *, changes: list[dict]
     for key, (record, due_date) in pending.items():
         previous = repository.get("deadlines", key) or {}
         record["createdAt"] = previous.get("createdAt") or _now()
+        if previous.get("completedAt"):
+            record["completedAt"] = previous["completedAt"]
         if record == previous:
             continue
         repository.save("deadlines", key, record)
@@ -211,7 +214,7 @@ def upcoming(repository, user_id: str, limit: int = 10) -> list:
     """按截止日期升序返回未过期（或最近）的 DDL。"""
     today = datetime.now(ZoneInfo("Asia/Shanghai")).date()
     rows = [row for row in repository.list("deadlines")
-            if isinstance(row, dict) and row.get("userId") == user_id]
+            if isinstance(row, dict) and row.get("userId") == user_id and not row.get("completedAt")]
     rows.sort(key=lambda row: str(row.get("dueDate") or "9999"))
     result = []
     for row in rows:

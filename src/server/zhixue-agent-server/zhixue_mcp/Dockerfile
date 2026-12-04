@@ -5,7 +5,7 @@
 #
 # 依赖说明：10 个工具只用标准库，但 create_grounded_exercise 会经
 # app.services.grounded_exercises 间接导入 app.api（题库），那条链路需要 Flask；
-# 真正出题还要 openai。为免"本地能跑、容器里缺包"，这里显式装上这三个轻量依赖。
+# 真正出题还要 openai。PostgreSQL 仓储使用与 Flask 相同的 SQLAlchemy 和 psycopg。
 FROM python:3.12-slim
 
 ENV PYTHONUNBUFFERED=1 \
@@ -15,7 +15,7 @@ ENV PYTHONUNBUFFERED=1 \
 
 WORKDIR /app
 
-RUN pip install --no-cache-dir flask flask-cors openai
+RUN pip install --no-cache-dir flask flask-cors openai python-dotenv SQLAlchemy==2.0.55 "psycopg[binary]==3.2.13"
 
 # 业务逻辑：domain / tools / decision / agent.knowledge / agentarts.session / repositories
 COPY app ./app

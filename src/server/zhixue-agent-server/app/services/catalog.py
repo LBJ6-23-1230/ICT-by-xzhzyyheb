@@ -131,6 +131,7 @@ def upsert_points(repository, user_id: str, course: str, names: list) -> dict:
     profile = dict(profile) if isinstance(profile, dict) else {"userId": user_id}
     mastery = [row for row in (profile.get("mastery") or []) if isinstance(row, dict)]
     index = {str(row.get("knowledgePointId")): row for row in mastery}
+    updated_at = _now()
 
     created, added = [], []
     for raw in names:
@@ -153,7 +154,7 @@ def upsert_points(repository, user_id: str, course: str, names: list) -> dict:
         row = {"knowledgePointId": kp_id,
                "knowledgePointName": registry.name_of(repository, kp_id, name),
                "sourceCourse": course,
-               "masteryScore": 0, "source": "declared",
+               "masteryScore": 0, "confidence": 0, "lastUpdated": updated_at, "source": "declared",
                "assessed": False, "attempts": 0}
         mastery.append(row)
         index[kp_id] = row
@@ -162,7 +163,7 @@ def upsert_points(repository, user_id: str, course: str, names: list) -> dict:
     profile["mastery"] = mastery
     profile["userId"] = user_id
     profile["profileVersion"] = int(profile.get("profileVersion") or 0) + 1
-    profile["updatedAt"] = _now()
+    profile["updatedAt"] = updated_at
     repository.save("profiles", user_id, profile)
     return {"created": created, "added": added, "scopeSize": len(mastery),
             "course": course}

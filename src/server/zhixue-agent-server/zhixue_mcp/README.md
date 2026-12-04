@@ -57,8 +57,11 @@ python tools/verify_agentarts_s3.py
 | `MCP_ALLOW_NO_KEY` | 否 | 仅本机调试：置 `1` 才允许无 Key |
 | `MCP_HOST` / `MCP_PORT` | 否 | 默认 `127.0.0.1:8765`；容器里用 `0.0.0.0` |
 | `MCP_TLS_CERT` / `MCP_TLS_KEY` | 否 | PEM 证书与私钥；同时给出才启用 HTTPS（也可用 `--cert/--key`） |
-| `ZHIXUE_DB` | 否 | `json`（默认）或 `sqlite[:path]` |
-| `ZHIXUE_REPOSITORY` | 否 | JSON 仓储路径，默认 `data/repository.json` |
+| `ZHIXUE_DB` | 否 | `json`（默认）、`sqlite`、`sqlite:<path>` 或 `postgresql` |
+| `ZHIXUE_REPOSITORY` | 否 | JSON 仓储路径，默认为后端目录下的 `data/repository.json`。选择 `sqlite` 且未指定路径时，同一路径改用 `.sqlite` 后缀 |
+| `DATABASE_URL` | PostgreSQL 必填 | Flask 与 MCP 使用各自的服务账号连接同一个 PostgreSQL 数据库。先完成仓库提供的 Alembic 迁移，再启动 MCP |
+
+Flask 与 MCP 分开运行时，使用同一个数据存储。SQLite 联调时可用 `ZHIXUE_DB=sqlite:<绝对路径>`，容器部署时把同一个数据库文件所在目录挂载给两个进程。
 
 ### 直接开 HTTPS（不装 Nginx）
 

@@ -95,7 +95,7 @@ def submit(repo, owner, submission_id, answers):
                sourceCourse=q.get("courseName") or q.get("sourceCourse") or "") for q in questions}
     saved = persist_mastery(repo, owner, assessment, evidence_id, key, stamp, point_details=details)
     correct = {eid for eid in selected if selected[eid] == keys[eid]}
-    record_submission(repo, owner, questions, selected, correct)
+    rewards = record_submission(repo, owner, questions, selected, correct)
     per_question = []
     for q in questions:
         eid = q["exerciseId"]
@@ -126,6 +126,8 @@ def submit(repo, owner, submission_id, answers):
         replan=dict(ok=True, changed=False, needReplan=review["status"] == "proposed",
                     reasons=[review["reason"]], planDiff=review["changes"], errorCode=None),
         evaluation=dict(ok=False, errorCode="REVIEW_PENDING", message="等待平台评估"))
+    if rewards:
+        result["rewards"] = rewards
     lines = [f"本次得分 {assessment.score:g} 分。"]
     for i, q in enumerate(per_question, 1):
         answer = "答对" if q["correct"] else "答错，正确答案 " + q["correctAnswer"]

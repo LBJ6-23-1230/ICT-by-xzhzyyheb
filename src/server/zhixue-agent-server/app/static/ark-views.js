@@ -63,6 +63,9 @@
     if (page === "knowledge") void window.Ark.readLibraries?.();
     if (page === "wrong") void window.Ark.readWrongbook?.();
     if (page === "personal") void loadPersonal();
+    window.Ark.setArkVisible?.(page === "ark");
+    if (page === "ark") void window.Ark.loadArk?.();
+    window.Ark.setRankingVisible?.(page === "ark-rank");
   }
 
   function clearConversation() {
@@ -302,9 +305,15 @@
       '<article class="archive-row"><div><h3>' + escapeHtml(row.title) + '</h3><p class="src">' +
       escapeHtml([row.courseName, row.dueDate, days === 0 ? "今天截止" : days > 0 ? days + " 天后" : ""].filter(Boolean).join(" · ")) +
       '</p>' + marker(tag) + '</div><div class="archive-actions"><button type="button" data-edit-deadline="' +
-      escapeHtml(row.deadlineId) + '">编辑</button></div></article>').join("") || notice("暂未导入作业或考试截止。");
+      escapeHtml(row.deadlineId) + '">编辑</button>' + deadlineProgress(row) + '</div></article>').join("") ||
+      notice("暂未导入作业或考试截止。");
   }
   window.renderDeadlineRows = renderDeadlineRows;
+
+  function deadlineProgress(row) {
+    return row.completed ? '<span class="src">已完成</span>' : '<button type="button" data-finish-deadline="' +
+      escapeHtml(row.deadlineId) + '">标为完成</button>';
+  }
 
   $("courseRows").onclick = event => {
     const target = event.target.closest("button");
@@ -420,7 +429,8 @@
     try {
       const data = await http("/api/v2/agent/" + kind, "POST", kind === "schedule" ? { courses: rows } : { items: rows });
       if (ticket === importTicket && $("importModal").classList.contains("open")) hideDialog("importModal");
-      showNotice("已导入 " + data.saved + " 条" + (kind === "schedule" ? "课程。" : "截止事项。"));
+      showNotice(["已导入 " + data.saved + " 条" + (kind === "schedule" ? "课程" : "截止事项"),
+        window.Ark.rewardText(data.rewards)].filter(Boolean).join(" · "));
       void renderStudy();
       void window.loadPlan?.();
       if (kind === "schedule") void loadCatalog().catch(error => showNotice(error.message));
@@ -446,13 +456,14 @@
       '</dd></div><div class="record-row"><dt>错题</dt><dd>' + (profile.wrongBook || []).length + '</dd></div></dl>' :
       notice("当前无法读取学习数据。");
     const reminders = reminderResult.value?.allTasks || [];
-    const due = ordered(deadlineResult.value?.deadlines || [], item => item.daysLeft);
+    const due = ordered((deadlineResult.value?.deadlines || []).filter(item => !item.completed), item => item.daysLeft);
     $("personalReminders").innerHTML = reminders.map(task =>
       '<article class="archive-row"><div><h3>' + escapeHtml(task.title || task.objectTitle || "学习待办") +
       '</h3><p class="src">' + escapeHtml(task.reason || (task.status === "snoozed" ? "已稍后提醒" : "等待处理")) +
       '</p></div></article>').join("") + due.map(({ row, tag }) =>
       '<article class="archive-row"><div><h3>' + escapeHtml(row.title) + '</h3><p class="src">' +
-      escapeHtml(row.dueDate) + '</p>' + marker(tag) + '</div></article>').join("") ||
+      escapeHtml(row.dueDate) + '</p>' + marker(tag) + '</div><div class="archive-actions">' +
+      deadlineProgress(row) + '</div></article>').join("") ||
       notice(reminderResult.status === "rejected" && deadlineResult.status === "rejected" ? "待办暂时无法读取。" : "暂无待办和截止提醒。");
 
     void window.Ark.loadAccountPanel?.();
@@ -472,7 +483,7 @@
     try {
       const [today, study] = await Promise.all([getJson("/api/v1/today"), getJson("/api/v2/workbench/deadlines")]);
       if (!isCurrent()) return;
-      const due = ordered(study.deadlines || [], row => row.daysLeft);
+      const due = ordered((study.deadlines || []).filter(row => !row.completed), row => row.daysLeft);
       const dueNow = due.filter(item => item.days <= 0);
       if (suggestions) {
         const nextDue = dueNow[0] || (!today.highlight && due.find(item => item.days <= 3));
@@ -554,6 +565,7 @@
       ["找出薄弱知识点", "根据作答和错题整理优先复习的内容", () => openAgent("diagnosis")],
       ["按可用时间重排计划", "选择课程和时间预算，查看任务变化", () => openAgent("planner")],
       ["根据课程讲义出题", "从当前课程资料生成有依据的短测", () => window.Ark.coursePractice()],
+      ["课程题库短测", "从课程题库抽题，完成后查看判分和复习建议", () => void window.Ark.localQuiz()],
       ["继续最近的练习题", "打开已经生成的题目并作答", () => window.Ark.recentPractice()]
     ]]
   ];
@@ -607,7 +619,10 @@
   });
 
 
-  window.Ark = { showPage, showNotice, http, notice, syncCourses, courses: () => courses, bindModal, showChatPrompt, working };
+  window.Ark = {
+    showPage, showNotice, http, notice, syncCourses, courses: () => courses, bindModal, showChatPrompt, working,
+    openPlanSettings: () => openAgent("planner"),
+  };
   nav.onclick = event => {
     const button = event.target.closest("button");
     if (!button) return;
@@ -617,10 +632,27 @@
   };
   root.addEventListener("click", event => {
     const button = event.target.closest("button");
+    if (button?.dataset.finishDeadline) void finishDeadline(button);
     if (button?.dataset.agent) openAgent(button.dataset.agent, button);
     if (button?.hasAttribute("data-new-chat")) newConversation();
     if (button?.dataset.import) openImportView(button.dataset.import);
   });
+
+  async function finishDeadline(button) {
+    if (button.disabled) return;
+    button.disabled = true;
+    try {
+      const result = await http("/api/v2/workbench/deadlines/" + encodeURIComponent(button.dataset.finishDeadline) +
+        "/complete", "POST");
+      showNotice(window.Ark.rewardText(result.rewards) || "学习任务已完成。");
+      await renderStudy();
+      if (active === "personal") await loadPersonal();
+      void window.loadPlan?.();
+    } catch (error) {
+      showNotice(error.message);
+      button.disabled = false;
+    }
+  }
   $("railToggle").onclick = () => {
     const expanded = $("sideRail").toggleAttribute("data-mobile-open");
     $("railToggle").setAttribute("aria-expanded", String(expanded));

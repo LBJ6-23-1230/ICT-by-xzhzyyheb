@@ -16,7 +16,7 @@
 
   function setMode(register) {
     registering = register;
-    $("authHeading").textContent = register ? "注册空白账号" : "登录工作台";
+    $("authHeading").textContent = register ? "注册账号" : "登录工作台";
     $("authAccountLabel").textContent = register ? "账号名" : "账号名或已绑定手机号";
     $("authAccount").placeholder = register ? "3 至 32 位字母、数字、点、横线或下划线" : "";
     $("authNickname").required = register;
@@ -27,7 +27,7 @@
     if ($("authPhone")) $("authPhone").required = false;
     $("authPassword").autocomplete = register ? "new-password" : "current-password";
     $("authSubmit").textContent = register ? "创建账号并登录" : "登录";
-    $("authSwitch").textContent = register ? "返回登录" : "注册空白账号";
+    $("authSwitch").textContent = register ? "返回登录" : "注册";
     $("authStatus").textContent = "";
   }
 

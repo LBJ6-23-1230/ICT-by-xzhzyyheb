@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import os
 import threading
+import time
 from contextlib import contextmanager
 from copy import deepcopy
 from pathlib import Path
@@ -75,7 +76,15 @@ class JsonRepository(Repository):
 				with os.fdopen(handle, "w", encoding="utf-8") as stream:
 					json.dump(self._data, stream, ensure_ascii=False, indent=2)
 					stream.write("\n")
-				os.replace(temporary_name, self.path)
+				for delay in (0.01, 0.03, 0.09, 0.2, None):
+					try:
+						os.replace(temporary_name, self.path)
+						break
+					except PermissionError as error:
+						# Windows readers can briefly block an atomic rename.
+						if delay is None or getattr(error, "winerror", None) not in (5, 32):
+							raise
+						time.sleep(delay)
 			except BaseException:
 				# 写失败时清掉自己的临时文件，避免在 data/ 下留垃圾
 				try:

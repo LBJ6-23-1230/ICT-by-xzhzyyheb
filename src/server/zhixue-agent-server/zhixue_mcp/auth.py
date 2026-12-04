@@ -30,7 +30,7 @@ def check_api_key(presented: str, expected: str) -> bool:
     """常量时间比较，避免按位爆破。未配置 Key 时**拒绝**而不是放行。"""
     if not expected:
         return False
-    return secrets.compare_digest((presented or "").strip(), expected)
+    return secrets.compare_digest((presented or "").strip().encode(), expected.encode())
 
 
 def resolve_actor(repository, session_ref: str):

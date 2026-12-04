@@ -215,9 +215,14 @@
 
 </style>
 <link rel="stylesheet" href="/static/ark-desktop.css" />
+<link rel="stylesheet" href="/static/ark-vessel.css" />
 </head>
 <body>
 <section id="authGate" class="auth-gate" aria-labelledby="authHeading">
+  <div class="auth-stage">
+  <div class="auth-water" aria-hidden="true">
+    <canvas id="authVessel"></canvas>
+  </div>
   <div class="auth-card">
     <div class="auth-brand"><span class="ark-mark" aria-hidden="true"><i></i></span><span>知序方舟<span>学习工作台</span></span></div>
     <h1 id="authHeading">登录工作台</h1>
@@ -228,7 +233,8 @@
       <button type="submit" id="authSubmit" class="primary">登录</button>
       <p class="page-status" id="authStatus" role="status"></p>
     </form>
-    <button type="button" class="auth-swap" id="authSwitch">注册空白账号</button>
+    <button type="button" class="auth-swap" id="authSwitch">注册</button>
+  </div>
   </div>
 </section>
 
@@ -277,6 +283,13 @@
           </div>
         </details>
       </div>
+      <details class="nav-group ark-nav-group" id="arkNavigation">
+        <summary><span class="ark-nav-icon" aria-hidden="true"><i></i></span>我的方舟</summary>
+        <div class="nav-items">
+          <button id="arkChip" type="button" data-page="ark">方舟展示</button>
+          <button id="arkRankChip" type="button" data-page="ark-rank">方舟排名</button>
+        </div>
+      </details>
       <button id="personalChip" type="button" data-page="personal"><span class="workspace-icon icon-person" aria-hidden="true"><i></i></span>个人中心</button>
     </nav>
     <input type="file" id="fileInput" accept=".pdf,.docx,.doc,.md,.txt,.pptx,.xlsx,.csv" hidden />
@@ -440,6 +453,7 @@
               <button id="applyBudget" class="primary" type="submit" disabled>按时间重排</button>
             </form>
             <p class="catalog-status plan-status" id="planStatus" role="status"></p>
+            <div id="planReview" aria-live="polite"></div>
             <div class="plan-content" id="planContent" aria-live="polite"><p class="empty">正在读取当前计划…</p></div>
           </div>
         </section>
@@ -485,12 +499,82 @@
       <section class="panel account-settings"><div class="body" id="accountSettings"></div></section>
     </section>
 
+    <section class="work-page" data-screen="ark" hidden>
+      <div class="screen-title ark-title"><h1 tabindex="-1">我的方舟</h1><button id="arkHelp" class="ark-help" type="button" aria-label="我的方舟玩法" aria-haspopup="dialog">?</button></div>
+      <div class="ark-layout">
+        <section class="panel ark-boat-panel" aria-label="方舟外观">
+          <div class="ark-water-stage" id="arkScene">
+            <canvas id="arkSea" class="ark-sea" aria-hidden="true"></canvas>
+            <div class="ark-boat-bar">
+              <div class="ark-ship-label">
+                <strong id="arkHullName">学习方舟</strong>
+                <span id="arkPreview" role="status" hidden></span>
+              </div>
+              <div class="ark-boat-actions">
+                <button id="arkSail" type="button" aria-pressed="false"><span class="ark-motion-icon" aria-hidden="true"></span><span>播放航行</span></button>
+                <button id="arkReset" type="button">重置视角</button>
+              </div>
+            </div>
+            <div class="ark-scene-view">
+              <canvas id="arkVessel" tabindex="0" aria-label="方舟三维视图，按住拖动或使用方向键旋转">方舟三维视图需要支持画布的浏览器。</canvas>
+              <ul id="arkSeaPoints" class="ark-sea-points" aria-label="海面上的知识点" hidden></ul>
+            </div>
+            <div class="ark-sea-legend"><span id="arkPointCount" hidden></span><span>按住拖动或用方向键旋转</span></div>
+            <div class="ark-camera-views" id="arkCameraViews" role="group" aria-label="快捷视角">
+              <button type="button" data-view="front" aria-pressed="false">正面</button>
+              <button type="button" data-view="rear" aria-pressed="false">后面</button>
+              <button type="button" data-view="left" aria-pressed="false">左侧面</button>
+              <button type="button" data-view="right" aria-pressed="false">右侧面</button>
+              <button type="button" data-view="top" aria-pressed="false">上部</button>
+              <button type="button" data-view="bottom" aria-pressed="false">底部</button>
+            </div>
+          </div>
+        </section>
+        <section class="panel ark-wallet" aria-labelledby="arkWalletTitle">
+          <div class="panel-header"><h2 id="arkWalletTitle"><span class="ark-coin-icon" aria-hidden="true"></span>方舟币</h2></div>
+          <div class="body">
+            <p class="ark-balance" aria-live="polite"><span class="ark-coin-icon ark-coin-large" aria-hidden="true"></span><strong id="arkBalance">—</strong><span>枚可用</span></p>
+            <p id="arkWalletSummary" class="src"></p>
+            <dl class="record-list" id="arkRules"></dl>
+          </div>
+        </section>
+        <section class="panel ark-shop-panel">
+          <div class="panel-header"><h2>装扮方舟</h2></div>
+          <div class="body">
+            <div id="arkFilters" class="ark-filters" role="group" aria-label="装饰类别"></div>
+            <div id="arkShop" class="ark-shop"></div>
+            <p id="arkShopStatus" class="page-status" role="status"></p>
+          </div>
+        </section>
+        <section class="panel ark-activity">
+          <div class="panel-header"><h2>学习记录</h2></div>
+          <div class="body" id="arkActivity"></div>
+        </section>
+      </div>
+    </section>
+
+    <section class="work-page" data-screen="ark-rank" hidden>
+      <div class="screen-title"><h1 tabindex="-1">方舟排名</h1><button id="arkRankRefresh" type="button">刷新排名</button></div>
+      <div id="arkPodium" class="ark-podium" aria-label="余额排名前三位"></div>
+      <section class="ark-own-rank" id="arkOwnRank" aria-label="我的排名" hidden></section>
+      <section class="panel ark-rank-board">
+        <div class="panel-header"><h2>方舟币排名</h2><span id="arkRankMeta" class="src"></span></div>
+        <div class="body">
+          <p id="arkRankStatus" class="page-status" role="status"></p>
+          <ol id="arkRankRows" class="ark-rank-list"></ol>
+          <div id="arkRankPaging" class="ark-rank-paging" hidden>
+            <button type="button" id="arkRankPrevious">上一页</button><span id="arkRankPage" class="src"></span>
+            <button type="button" id="arkRankNext">下一页</button>
+          </div>
+        </div>
+      </section>
+    </section>
 
     <section class="work-page" data-screen="personal" hidden>
       <div class="screen-title"><h1 tabindex="-1">个人中心</h1></div>
       <div class="archive-grid">
         <section class="panel">
-          <div class="panel-header"><h2>个人数据</h2></div>
+          <div class="panel-header"><h2>个人数据</h2><button type="button" class="more" id="personalArk">我的方舟</button></div>
           <div class="body" id="personalData"></div>
         </section>
         <section class="panel">
@@ -1192,6 +1276,8 @@ function renderQuiz(bubble, items) {
         card.querySelectorAll(".opt").forEach((el) => { el.disabled = true; el.style.cursor = "default"; });
         submit.textContent = "已交卷";
         submit.disabled = true;
+        window.Ark.renderPlanReview(box, result.review);
+        window.Ark.showRewards(result.rewards);
         loadProfile();
         void loadPlan(result.replan?.planDiff);
       }
@@ -1354,10 +1440,11 @@ function renderPoints() {
 async function addCourse() {
   const name = $("obCourse").value.trim();
   if (!name) { alert("请填课程名"); return; }
-  await getJson("/api/v2/agent/courses", {
+  const result = await getJson("/api/v2/agent/courses", {
     method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ courseName: name, examDate: $("obExam").value.trim() }),
   });
+  window.Ark.showRewards(result.rewards);
   catalogState.course = name;
   $("obCourse").value = ""; $("obExam").value = "";
   await loadCatalog();
@@ -1434,6 +1521,11 @@ $("fileInput").onchange = upload;
 <script src="/static/ark-learning-views.js"></script>
 <script src="/static/ark-workbench.js"></script>
 <script src="/static/ark-photo.js"></script>
+<script src="/static/ark-vessel.js"></script>
+<script src="/static/ark-yacht.js"></script>
+<script src="/static/ark-sea.js"></script>
+<script src="/static/ark-customization.js"></script>
+<script src="/static/ark-ranking.js"></script>
 <script src="/static/ark-account.js"></script>
 </body>
 </html>

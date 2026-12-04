@@ -57,8 +57,6 @@ class AgentArtsClient:
         self._tokens = tokens
         # 注入点：测试里替换 opener 即可完全离线。
         self._opener = opener or urllib.request.urlopen
-        #: 运行时形态下最终被平台接受的请求体，排障时很有用（不敏感）。
-        self.last_body: dict | None = None
 
     # ------------------------------------------------------------ 对外
     def ensure_ready(self) -> str:
@@ -81,34 +79,32 @@ class AgentArtsClient:
 
     def run_agent(self, conversation_id: str, query: str, inputs: dict | None = None, *,
                   timeout: int | None = None):
+        fields = dict(inputs or {})
+        fields.pop("query", None)
+        # 控制器开始节点把这些结构化字段声明为 String。
+        for name in ("perKnowledgeResults", "review", "deadlineChanges"):
+            value = fields.get(name)
+            if isinstance(value, (list, dict)):
+                fields[name] = json.dumps(value, ensure_ascii=False, separators=(",", ":"))
         if self._config.is_runtime:
-            return self._run_runtime(conversation_id, query, inputs, timeout=timeout)
+            return self._run_runtime(conversation_id, query, fields, timeout=timeout)
         url = self._config.runtime_url(conversation_id)
-        body = {"query": query, "inputs": dict(inputs or {})}
+        body = {"query": query, "inputs": fields}
         return self._stream(url, body, timeout=timeout)
 
-    def _run_runtime(self, conversation_id: str, query: str, inputs: dict | None = None, *,
+    def _run_runtime(self, conversation_id: str, query: str, fields: dict, *,
                      timeout: int | None = None):
         """运行时调用：Bearer API Key + 会话头。
 
         请求体形态在不同版本的控制台里不完全一致（`{"query"}` / `{"inputs":{"query"}}`
-        都见过），所以这里按"最可能 → 兜底"的顺序试，只有 400/422 才换下一个；
-        200 就按流处理，不再重试。这样平台升级时不用改代码也能继续跑。
+        都见过），只有 400/422 才尝试另一种形态。两种形态都保留会话引用和开始节点输入。
         """
         url = self._config.invocation_url()
-        session_ref = str((inputs or {}).get("sessionRef") or "")
 
-        candidates = [
-            {"inputs": {"query": query}},
-            {"query": query},
-        ]
-        if session_ref:
-            candidates = [
-                {"inputs": {"query": query, "sessionRef": session_ref}},
-                {"inputs": {"query": query}},
-                {"query": query, "inputs": {"sessionRef": session_ref}},
-                {"query": query},
-            ]
+        top_level = {"query": query}
+        if fields:
+            top_level["inputs"] = fields
+        candidates = ({"inputs": {**fields, "query": query}}, top_level)
 
         headers = {
             "Content-Type": "application/json",
@@ -130,7 +126,6 @@ class AgentArtsClient:
                 if error.status not in (400, 422):
                     raise
                 continue
-            self.last_body = body
             if first is not None:
                 yield first
             yield from stream

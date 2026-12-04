@@ -1,7 +1,7 @@
 """Learner profile domain models."""
 
 from dataclasses import dataclass, field
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from typing import Any
 
 
@@ -63,8 +63,8 @@ class KnowledgeMastery:
 			knowledge_point_id=data["knowledgePointId"],
 			knowledge_point_name=data.get("knowledgePointName", data["knowledgePointId"]),
 			mastery_score=data["masteryScore"],
-			confidence=data["confidence"],
-			last_updated=data["lastUpdated"],
+			confidence=data.get("confidence", 0),
+			last_updated=data.get("lastUpdated") or datetime(1970, 1, 1, tzinfo=timezone.utc),
 		)
 
 

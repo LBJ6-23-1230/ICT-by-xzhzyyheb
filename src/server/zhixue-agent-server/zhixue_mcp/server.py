@@ -52,35 +52,13 @@ def registry():
 
 # ------------------------------------------------------------------ 存储
 def open_repository():
-    """按环境变量打开仓储。与 Flask 后端共用同一份数据，MCP 只做读写，不建表。
-
-    路径优先级与 `create_app()` 保持一致：
-        `ZHIXUE_DB=sqlite[:path]` > `ZHIXUE_REPOSITORY` > 仓库内 `data/repository.json`
-
-    ⚠️ 曾经漏读 `ZHIXUE_REPOSITORY`，导致自检把测试数据写进了开发库
-    （实测：`data/repository.json` 被塞入 u-demo 的画像/计划/幂等记录）。
-    测试必须能把数据导向临时目录，否则"测试会改真实数据"是必然踩的坑。
-    """
+    """Use the same backend and path selection as Flask."""
     from .business import modules
 
     modules()  # 确保 stub 包就绪，避免直接 import app.* 触发 app/__init__
-    spec = (os.getenv("ZHIXUE_DB") or "json").strip()
-    backend, _, explicit = spec.partition(":")
-    explicit = explicit.strip()
+    from app.repositories.factory import open_repository as open_backend, repository_path
 
-    if backend.lower() == "sqlite":
-        from app.repositories.sqlite_repository import SQLiteRepository
-
-        target = Path(explicit) if explicit else SERVER_ROOT / "data" / "repository.sqlite"
-        target.parent.mkdir(parents=True, exist_ok=True)
-        return SQLiteRepository(target)
-
-    from app.repositories.json_repository import JsonRepository
-
-    configured = (os.getenv("ZHIXUE_REPOSITORY") or "").strip()
-    target = Path(configured) if configured else SERVER_ROOT / "data" / "repository.json"
-    target.parent.mkdir(parents=True, exist_ok=True)
-    return JsonRepository(target)
+    return open_backend(repository_path())
 
 
 # ------------------------------------------------------------------ JSON-RPC
@@ -235,6 +213,13 @@ def create_server(host: str, port: int, repository=None,
 
 # ------------------------------------------------------------------ 入口
 def main(argv=None) -> int:
+    try:
+        from dotenv import load_dotenv
+    except ModuleNotFoundError:
+        pass  # Injected environment variables still work without python-dotenv.
+    else:
+        load_dotenv(SERVER_ROOT / ".env", override=False, encoding="utf-8-sig")
+
     parser = argparse.ArgumentParser(description="知学 Mate MCP 服务（Streamable HTTP）")
     parser.add_argument("--host", default=os.getenv("MCP_HOST", "127.0.0.1"))
     parser.add_argument("--port", type=int, default=int(os.getenv("MCP_PORT", "8765")))

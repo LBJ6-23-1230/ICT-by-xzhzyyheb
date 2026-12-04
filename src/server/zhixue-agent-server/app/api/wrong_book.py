@@ -64,6 +64,7 @@ def _course_for(user_id: str, question: dict) -> str:
 def _public(record: dict) -> dict:
 	result = {key: value for key, value in record.items() if key != "answerKey"}
 	result["canAutoGrade"] = bool(record.get("answerKey") and record.get("options"))
+	result["canConfirmCorrection"] = bool(not result["canAutoGrade"] and record.get("answerKey") and record.get("explanation"))
 	if not str(record.get("answerKey") or "").strip() and result.get("explanation") in (
 		None, "", "正确答案是 。请结合题干与选项重新核对概念。"):
 		result["explanation"] = "答案与解析尚待核对，请结合原题确认完整题干与选项。"
@@ -105,7 +106,10 @@ def add_item(repository, user_id: str, question: dict, automatic: bool = False) 
 
 
 def record_submission(repository, user_id: str, questions: list[dict], submitted: dict[str, str],
-					  correct_ids: set[str]) -> None:
+					  correct_ids: set[str]) -> list[dict]:
+	from app.services import ark_rewards
+
+	rewards = []
 	for question in questions:
 		exercise_id = str(question.get("exerciseId") or "")
 		if exercise_id not in submitted:
@@ -115,13 +119,18 @@ def record_submission(repository, user_id: str, questions: list[dict], submitted
 		if exercise_id not in correct_ids:
 			add_item(repository, user_id, question, automatic=True)
 		elif existing is not None:
+			reward = ark_rewards.award(repository, user_id, "wrong_solved", exercise_id, existing.get("stem"))
+			if reward:
+				rewards.append(reward)
 			correct_count = int(existing.get("correctCount", 0)) + 1
 			if correct_count >= 3:
 				repository.delete("wrong_book", key)
 			else:
 				existing["correctCount"] = correct_count
 				existing["lastPracticedAt"] = datetime.now(timezone.utc).isoformat()
+				existing["correctedAt"] = existing["lastPracticedAt"]
 				repository.save("wrong_book", key, existing)
+	return rewards
 
 
 @wrong_book_api.get("/api/v1/wrong-book")
@@ -206,6 +215,9 @@ def toggle_wrong_book(exercise_id: str):
 @wrong_book_api.post("/api/v1/wrong-book/<exercise_id>/attempt")
 @_locked
 def practice_wrong_book(exercise_id: str):
+	from app.repositories.staged_repository import StagedRepository
+	from app.services import ark_rewards
+
 	data, guard = json_object()
 	if guard is not None:
 		return guard
@@ -218,18 +230,27 @@ def practice_wrong_book(exercise_id: str):
 	answer = str(data.get("answer") or "").strip().upper()
 	correct = answer == str(record.get("answerKey") or "").upper()
 	removed = False
+	reward = None
+	staged = StagedRepository(_repository)
 	if correct:
+		reward = ark_rewards.award(staged, user_id, "wrong_solved", exercise_id, record.get("stem"))
 		record["correctCount"] = int(record.get("correctCount", 0)) + 1
 		if record["correctCount"] >= 3:
-			_repository.delete("wrong_book", _key(user_id, exercise_id))
+			staged.delete("wrong_book", _key(user_id, exercise_id))
 			removed = True
 		else:
 			record["lastPracticedAt"] = datetime.now(timezone.utc).isoformat()
-			_repository.save("wrong_book", _key(user_id, exercise_id), record)
+			record["correctedAt"] = record["lastPracticedAt"]
+			staged.save("wrong_book", _key(user_id, exercise_id), record)
 	else:
 		record["wrongCount"] = int(record.get("wrongCount", 0)) + 1
 		record["lastPracticedAt"] = datetime.now(timezone.utc).isoformat()
-		_repository.save("wrong_book", _key(user_id, exercise_id), record)
-	return jsonify({"exerciseId": exercise_id, "correct": correct,
+		record.pop("correctedAt", None)
+		staged.save("wrong_book", _key(user_id, exercise_id), record)
+	staged.commit()
+	result = {"exerciseId": exercise_id, "correct": correct,
 		"correctAnswer": record.get("answerKey", ""), "explanation": record.get("explanation", ""),
-		"correctCount": int(record.get("correctCount", 0)), "removed": removed})
+		"correctCount": int(record.get("correctCount", 0)), "removed": removed}
+	if reward:
+		result["rewards"] = [reward]
+	return jsonify(result)

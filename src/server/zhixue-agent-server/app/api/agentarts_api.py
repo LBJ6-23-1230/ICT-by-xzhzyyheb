@@ -49,6 +49,7 @@ _repository = None
 _config: AgentArtsConfig | None = None
 _client: AgentArtsClient | None = None
 _tokens: IamTokenProvider | None = None
+_registry_ready = False
 
 MAX_MESSAGE_CHARS = 4000
 
@@ -57,7 +58,9 @@ def configure_agentarts(repository, *, config: AgentArtsConfig | None = None,
                         client: AgentArtsClient | None = None,
                         tokens: IamTokenProvider | None = None) -> None:
     """由 `create_app()` 调用；测试里可注入假 config / client 完全离线。"""
-    global _repository, _config, _client, _tokens
+    global _repository, _config, _client, _tokens, _registry_ready
+    if repository is not _repository:
+        _registry_ready = False
     _repository = repository
     _config = config or AgentArtsConfig.from_env()
     _tokens = tokens or IamTokenProvider(_config)
@@ -417,20 +420,18 @@ MASTERY_RULES = [
 ]
 
 
-_REGISTRY_READY = {"done": False}
-
-
 def _ensure_registry_bootstrapped(registry_module) -> None:
-    """进程内只做一次：题库 → 知识点注册表。
+    """每个仓储初始化一次：题库 → 知识点注册表。
 
     不做的话，第一次解析时注册表是空的，历史 ID（binary-tree-traversal）
     会被当成新知识点重建。
     """
-    if _REGISTRY_READY["done"]:
+    global _registry_ready
+    if _registry_ready:
         return
     try:
         registry_module.bootstrap(_repository)
-        _REGISTRY_READY["done"] = True
+        _registry_ready = True
     except Exception:  # noqa: BLE001 - 初始化失败不应阻断请求
         pass
 
@@ -576,16 +577,21 @@ def catalog_list():
 def course_save():
     body = request.get_json(silent=True) or {}
     user_id = current_user_id() or resolve_user_id(None)
-    from app.services import catalog
+    from app.services import ark_rewards, catalog
+    old_name = str(body.get("oldName") or "")
+    name = str(body.get("courseName") or "").strip()[:60]
     try:
-        saved = catalog.save_course(_repository, user_id,
-                                    body.get("courseName"),
-                                    body.get("examDate") or "",
-                                    old_name=str(body.get("oldName") or ""))
+        with _workspace_transaction(user_id) as repo:
+            known = {ark_rewards.stable_label(row["courseName"]) for row in catalog.list_courses(repo, user_id)}
+            saved = catalog.save_course(repo, user_id, name, body.get("examDate") or "", old_name=old_name)
+            reward = (ark_rewards.course_reward(repo, user_id, name)
+                      if not old_name and ark_rewards.stable_label(name) not in known else None)
     except ValueError as error:
         return _error(400, "VALIDATION_ERROR", str(error))
-    return jsonify({"ok": True, "course": saved,
-                    "courses": catalog.list_courses(_repository, user_id)})
+    result = dict(ok=True, course=saved, courses=catalog.list_courses(_repository, user_id))
+    if reward:
+        result["rewards"] = [reward]
+    return jsonify(result)
 
 
 @agentarts_api.delete("/api/v2/agent/courses/<path:course_name>")
@@ -646,7 +652,7 @@ def import_schedule():
     body = _payload()
     user_id = current_user_id() or resolve_user_id(None)
 
-    from app.services import study_import
+    from app.services import ark_rewards, catalog, study_import
 
     courses = body.get("courses")
     if isinstance(courses, list) and courses:
@@ -673,9 +679,15 @@ def import_schedule():
                             "fallback": False}), 400
         normalized = result["courses"]
 
-    saved = study_import.save_courses(_repository, user_id, normalized)
-    return jsonify({"ok": True, "saved": saved,
-                    "courses": study_import.courses_of(_repository, user_id)})
+    with _workspace_transaction(user_id) as repo:
+        known = {ark_rewards.stable_label(row["courseName"]) for row in catalog.list_courses(repo, user_id)}
+        saved = study_import.save_courses(repo, user_id, normalized)
+        rewards = [reward for row in normalized if ark_rewards.stable_label(row["courseName"]) not in known
+                   if (reward := ark_rewards.course_reward(repo, user_id, row["courseName"]))]
+        result = dict(ok=True, saved=saved, courses=study_import.courses_of(repo, user_id))
+        if rewards:
+            result["rewards"] = rewards
+    return jsonify(result)
 
 
 @agentarts_api.post("/api/v2/agent/deadlines")
@@ -691,7 +703,7 @@ def import_deadlines():
     if not (isinstance(items, list) and items):
         parsed = study_import.parse_deadlines(body.get("text") or "")
         items, skipped = parsed["items"], parsed["skipped"]
-    from app.services import plan_review
+    from app.services import ark_rewards, plan_review
     if len(items) > 300:
         return _error(400, "VALIDATION_ERROR", "每次最多导入300个截止日期")
     changes = []
@@ -706,6 +718,10 @@ def import_deadlines():
             record = plan_review.latest(repo, user_id)
         result = dict(ok=True, saved=saved, skipped=skipped, deadlines=study_import.upcoming(repo, user_id),
                       review=plan_review.public(record))
+        rewards = [reward for change in changes if not change["previousDueDate"]
+                   if (reward := ark_rewards.award(repo, user_id, "task_added", change["deadlineId"], change["title"]))]
+        if rewards:
+            result["rewards"] = rewards
     if changes and record["facts"].get("deadlines"):
         result["evaluation"] = _review_committed_event(user_id, result["review"],
             {"deadlineChanges": [{k: r.get(k) for k in

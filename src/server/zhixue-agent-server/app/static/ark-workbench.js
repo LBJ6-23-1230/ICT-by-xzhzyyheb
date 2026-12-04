@@ -3,10 +3,12 @@
   const minutesInput = $("planMinutes");
   const planStatus = $("planStatus");
   const planContent = $("planContent");
+  const planReview = $("planReview");
   const applyButton = $("applyBudget");
   const notice = message => '<p class="empty">' + escapeHtml(message) + '</p>';
   let currentPlan = null;
   let currentDiff = null;
+  let currentReview = null;
   let planRequest = 0;
   let updatingPlan = false;
   let pendingBudget = null;
@@ -24,7 +26,9 @@
   }
 
   function syncControls() {
-    applyButton.disabled = updatingPlan || !currentPlan || !courseSelect.value;
+    const starting = !currentPlan || currentReview?.status === "needs_time" || currentReview?.status === "stale";
+    applyButton.textContent = starting ? "保存今日可用时间" : "按时间重排";
+    applyButton.disabled = updatingPlan || (!starting && !courseSelect.value);
     courseSelect.disabled = updatingPlan || courseSelect.options.length <= 1;
     minutesInput.disabled = updatingPlan;
   }
@@ -41,6 +45,63 @@
     window.Ark.syncCourses(courses);
   };
 
+  function renderReview(host, review) {
+    if (!review || !["proposed", "needs_time", "stale"].includes(review.status)) return;
+    const section = document.createElement("section");
+    section.className = "catalog-status";
+    const reason = document.createElement("p");
+    reason.textContent = review.reason;
+    section.append(reason);
+    if (review.status === "proposed") {
+      const list = document.createElement("ul");
+      list.className = "record-list";
+      for (const change of review.changes || []) {
+        const row = document.createElement("li");
+        row.className = "record-row";
+        const after = change.after;
+        const placement = !after ? "移出计划" : after.placement === "deferred" ? "待安排" :
+          [after.date, after.minutes == null ? "" : after.minutes + " 分钟"].filter(Boolean).join(" · ");
+        row.textContent = [change.title, placement].filter(Boolean).join(" · ");
+        list.append(row);
+      }
+      section.append(list);
+    }
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = review.status === "proposed" ? "采纳复习建议" :
+      review.status === "stale" ? "重新复核" : "填写今日可用时间";
+    const feedback = document.createElement("p");
+    feedback.setAttribute("role", "status");
+    section.append(button, feedback);
+    button.onclick = async () => {
+      if (review.status === "needs_time") {
+        window.Ark.openPlanSettings();
+        minutesInput.focus();
+        return;
+      }
+      button.disabled = true;
+      try {
+        const path = review.status === "stale" ? "/refresh" :
+          "/" + encodeURIComponent(review.reviewId) + "/accept";
+        const state = await getJson("/api/v2/agent/plan-review" + path, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ expectedPlanVersion: review.baseVersion }),
+        });
+        if (state.review?.status === "accepted") {
+          section.replaceChildren(feedback);
+          feedback.textContent = "已采纳，复习计划更新至版本 " + state.plan.version + "。";
+        }
+        await window.loadPlan();
+      } catch (error) {
+        feedback.textContent = error.message;
+        button.disabled = false;
+        void window.loadPlan();
+      }
+    };
+    host.append(section);
+  }
+
   function renderPlan() {
     if (!currentPlan) {
       planContent.innerHTML = notice("还没有复习计划。可先导入作业截止，或在学习对话中请 AgentArts 制定计划。");
@@ -49,12 +110,15 @@
     const tasks = currentPlan.tasks || [];
     const deferred = currentPlan.unscheduledTasks || [];
     const budget = currentPlan.budgetSummary;
-    const row = (task, deferred = false) => {
+    const row = (task, deferred = false, showAction = true) => {
       const note = [task.sourceCourse, task.dueDate].filter(Boolean).join(" · ");
+      const action = showAction && task.taskId && !["completed", "cancelled", "deleted"].includes(task.status) ?
+        '<button type="button" data-complete-plan-task="' + escapeHtml(task.taskId) + '">标为完成</button>' : "";
       return '<li class="record-row"><span><strong>' + escapeHtml(task.title || task.knowledgePointName || "复习任务") +
         '</strong>' + (note ? '<br><span class="src">' + escapeHtml(note) + '</span>' : '') +
-        '</span><span class="src">' + escapeHtml(task.status === "completed" ? "已完成" :
-          task.change === "removed" ? "本版移出" : deferred ? "待安排" : task.durationMinutes != null ? task.durationMinutes + " 分钟" : "待复习") + '</span></li>';
+        '</span><div class="archive-actions"><span class="src">' + escapeHtml(task.status === "completed" ? "已完成" :
+          task.change === "removed" ? "本版移出" : deferred ? "待安排" : task.durationMinutes != null ? task.durationMinutes + " 分钟" : "待复习") +
+        '</span>' + action + '</div></li>';
     };
     const summary = ["版本 " + currentPlan.version,
       Number.isInteger(budget?.availableMinutes) ? "可用 " + budget.availableMinutes + " 分钟" : "",
@@ -75,7 +139,7 @@
       const changes = Array.isArray(diff?.changedTasks) ? diff.changedTasks : [];
       html += '<details><summary>' + escapeHtml(versions ? "计划变更" + versions + " · " + changes.length + " 项" : "安排依据") +
         '</summary>' + (reason ? '<p class="src">' + escapeHtml(reason) + '</p>' : '') +
-        (changes.length ? '<ul class="record-list">' + changes.map(task => row(task, task.change === "deferred" || !!task.unscheduledReason)).join("") + '</ul>' : '') +
+        (changes.length ? '<ul class="record-list">' + changes.map(task => row(task, task.change === "deferred" || !!task.unscheduledReason, false)).join("") + '</ul>' : '') +
         '</details>';
     }
     planContent.innerHTML = html;
@@ -100,11 +164,17 @@
     if (updatingPlan) return;
     const request = ++planRequest;
     try {
-      const response = await apiFetch("/api/v1/plans/current", { cache: "no-store" });
+      const [response, workspace] = await Promise.all([
+        apiFetch("/api/v1/plans/current", { cache: "no-store" }),
+        getJson("/api/v2/agent/plan-review").catch(() => null),
+      ]);
       const plan = response.ok ? await response.json() : null;
       if (request !== planRequest) return;
       if (!response.ok && response.status !== 404) throw new Error("HTTP " + response.status);
-      usePlan(plan, diff);
+      currentReview = workspace?.review || null;
+      planReview.replaceChildren();
+      renderReview(planReview, currentReview);
+      usePlan(plan || (workspace?.plan?.version > 0 ? workspace.plan : null), diff);
       if (!currentDiff && plan?.version > 1) {
         try {
           const latest = await getJson("/api/v1/plans/" + encodeURIComponent(plan.planId) + "/diff");
@@ -124,6 +194,31 @@
   async function applyBudget(event) {
     event.preventDefault();
     if (applyButton.disabled || !event.currentTarget.reportValidity()) return;
+    if (!currentPlan || currentReview?.status === "needs_time" || currentReview?.status === "stale") {
+      updatingPlan = true;
+      syncControls();
+      try {
+        const dateParts = new Intl.DateTimeFormat("en-CA", {
+          timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit", day: "2-digit",
+        }).formatToParts();
+        const date = ["year", "month", "day"].map(part => dateParts.find(item => item.type === part).value).join("-");
+        const options = { method: "POST", headers: { "Content-Type": "application/json" } };
+        await getJson("/api/v2/agent/study-context", {
+          ...options, body: JSON.stringify({ date, availableMinutes: Number(minutesInput.value) }),
+        });
+        await getJson("/api/v2/agent/plan-review/refresh", options);
+        planStatus.textContent = "已保存今日可用时间。";
+        planStatus.removeAttribute("data-error");
+      } catch (error) {
+        planStatus.textContent = error.message;
+        planStatus.setAttribute("data-error", "");
+      } finally {
+        updatingPlan = false;
+        syncControls();
+        await window.loadPlan();
+      }
+      return;
+    }
     const request = { availableMinutes: Number(minutesInput.value), expectedPlanVersion: currentPlan.version,
       targetCourse: courseSelect.value };
     const signature = JSON.stringify([currentPlan.planId, request]);
@@ -177,6 +272,31 @@
     $("input").focus();
   }
 
+  async function localQuiz() {
+    const courseName = courseSelect.value || catalogState.course;
+    if (!courseName) {
+      openOnboard();
+      return;
+    }
+    if (localQuiz.pending) return;
+    localQuiz.pending = true;
+    try {
+      const data = await getJson("/api/v2/agent/short-quiz", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ courseName }),
+      });
+      if (!data.exercises?.length) {
+        $("tip").textContent = data.message;
+        return;
+      }
+      renderQuiz(addMsg("agent", data.sourceLabel || "课程题库短测"), data.exercises);
+    } catch (error) {
+      $("tip").textContent = error.message;
+    } finally {
+      localQuiz.pending = false;
+    }
+  }
+
   async function openRecentPractice() {
     if (openRecentPractice.pending) return;
     openRecentPractice.pending = true;
@@ -198,9 +318,28 @@
   }
 
   courseSelect.addEventListener("change", syncControls);
+  planContent.addEventListener("click", async event => {
+    const button = event.target.closest("[data-complete-plan-task]");
+    if (!button || button.disabled) return;
+    button.disabled = true;
+    try {
+      const result = await window.Ark.http("/api/v2/workbench/plan-tasks/" +
+        encodeURIComponent(button.dataset.completePlanTask) + "/complete", "POST");
+      planStatus.textContent = window.Ark.rewardText(result.rewards) || "学习任务已完成。";
+      planStatus.removeAttribute("data-error");
+      await window.loadPlan();
+      void renderStudy();
+    } catch (error) {
+      planStatus.textContent = error.message;
+      planStatus.setAttribute("data-error", "");
+      button.disabled = false;
+    }
+  });
   $("planForm").addEventListener("submit", applyBudget);
   $("refreshPlan").addEventListener("click", () => { planStatus.textContent = ""; void window.loadPlan(); });
   window.Ark.coursePractice = coursePractice;
+  window.Ark.localQuiz = localQuiz;
+  window.Ark.renderPlanReview = renderReview;
   window.Ark.recentPractice = openRecentPractice;
   window.Ark.loadWorkspace = () => {
     void checkBackend();

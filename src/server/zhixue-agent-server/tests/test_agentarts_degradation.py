@@ -161,6 +161,17 @@ def test_local_chat_channel_is_labelled_local(tmp_path, monkeypatch):
 
 def test_service_index_reports_agentarts_state(tmp_path, monkeypatch):
     app = _app(tmp_path, monkeypatch, {"AGENTARTS_ENABLED": "0"})
-    body = app.test_client().get("/").get_json()
+    client = app.test_client()
+    body = client.get("/api/status").get_json()
     assert body["agentarts"]["mode"] == "disabled"
     assert body["layers"]["cloudAgent"] == "/api/v2/agent/chat"
+    assert client.get("/", headers={"Accept": "application/json"}).get_json() == body
+
+
+@pytest.mark.parametrize("accept", ["*/*", "text/html"])
+def test_browser_root_opens_login(tmp_path, monkeypatch, accept):
+    app = _app(tmp_path, monkeypatch, {"AGENTARTS_ENABLED": "0"})
+    response = app.test_client().get("/", headers={"Accept": accept}, follow_redirects=True)
+    assert response.status_code == 200
+    assert response.mimetype == "text/html"
+    assert b'id="authSubmit"' in response.data

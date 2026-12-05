@@ -2,13 +2,13 @@
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from copy import deepcopy
 from datetime import timedelta
+from http.client import HTTPConnection
 import base64
 import json
 import os
 import subprocess
 import sys
 import time
-from pathlib import Path
 import uuid
 
 import pytest
@@ -376,13 +376,39 @@ def test_logged_in_app_requests_over_real_http(pg):
     server = make_server("127.0.0.1", 0, app, threaded=True)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
+    connection = HTTPConnection("127.0.0.1", server.server_port, timeout=10)
+
+    def request(method, path, status, *, body=None, token=None):
+        headers = {}
+        if body is not None:
+            headers["Content-Type"] = "application/json"
+            body = json.dumps(body)
+        if token:
+            headers["Authorization"] = f"Bearer {token}"
+        connection.request(method, path, body=body, headers=headers)
+        response = connection.getresponse()
+        payload = json.loads(response.read())
+        assert response.status == status, (method, path, status, response.status, payload.get("errorCode"))
+        return payload
+
+    def register_and_login(name):
+        credentials = {"loginName": name, "password": "Testpass123!"}
+        registered = request("POST", "/api/v1/auth/register", 201, body={**credentials, "nickname": name})
+        logged_in = request("POST", "/api/v1/auth/login", 200, body=credentials)
+        assert logged_in["user"]["userId"] == registered["user"]["userId"]
+        return logged_in["token"]
+
     try:
-        probe = Path(__file__).resolve().parents[3] / "tools/check_logged_in_flows.py"
-        result = subprocess.run([sys.executable, str(probe), "--port", str(server.server_port)],
-                                capture_output=True, text=True, encoding="utf-8", timeout=90)
-        print(result.stdout)
-        assert result.returncode == 0, result.stdout + result.stderr
+        alice = register_and_login("http-alice")
+        bob = register_and_login("http-bob")
+        request("GET", "/api/v2/workbench/auth/passkeys", 401)
+        for token, course in ((alice, "数据结构"), (bob, "线性代数")):
+            request("POST", "/api/v2/agent/courses", 200, body={"courseName": course}, token=token)
+        for token, course in ((alice, "数据结构"), (bob, "线性代数")):
+            catalog = request("GET", "/api/v2/agent/catalog", 200, token=token)
+            assert [entry["courseName"] for entry in catalog["courses"]] == [course]
     finally:
+        connection.close()
         server.shutdown()
         server.server_close()
         thread.join(timeout=5)

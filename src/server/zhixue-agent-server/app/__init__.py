@@ -95,18 +95,24 @@ def _report_repository_state(path: Path, repository) -> None:
           + ("   ← 空库：之前注册的账号不在这个文件里" if not users else ""))
 
 
-def create_app(repository_path: str | Path | None = None) -> Flask:
+def create_app(repository_path: str | Path | None = None, *, local_guest: bool = False) -> Flask:
     from app.settings import load_environment, validate_config, demo_enabled, production
     load_environment()
     validate_config()
+    if local_guest and (production() or not demo_enabled() or
+                        os.getenv("ZHIXUE_DB", "").partition(":")[0].strip().lower() != "sqlite"):
+        raise RuntimeError("Local guest mode requires a local SQLite demo repository")
     event_logger = logging.getLogger("zhixue")
     event_logger.setLevel(logging.INFO)
     if not event_logger.handlers:
         event_logger.addHandler(logging.StreamHandler())
     app = Flask(__name__)
     app.config['MAX_CONTENT_LENGTH'] = 16 * 1024 * 1024
-    _origins = _cors_origins()
-    CORS(app, resources={r"/*": {"origins": _origins if _origins != ["*"] else "*"}})
+    if local_guest:
+        app.config["TRUSTED_HOSTS"] = ["localhost", "127.0.0.1"]
+    else:
+        _origins = _cors_origins()
+        CORS(app, resources={r"/*": {"origins": _origins if _origins != ["*"] else "*"}})
     # 数据文件优先级：显式入参 > 环境变量 `ZHIXUE_REPOSITORY` > 仓库内默认文件。
     #
     # 为什么需要环境变量这条路径：`integration/run_liantiao4.py` 会**真的启动
@@ -193,6 +199,15 @@ def create_app(repository_path: str | Path | None = None) -> Flask:
         """无凭据可使用演示身份；无效或过期凭据不得降级为游客。"""
         g.current_user = None
         g.auth_token = ""
+        if local_guest and request.path.startswith("/api/"):
+            origin = request.headers.get("Origin")
+            if origin is not None and origin != request.host_url.rstrip("/"):
+                return {"errorCode": "FORBIDDEN", "message": "本地游客只接受本机工作台的请求"}, 403
+            if request.path.startswith(("/api/v1/auth/", "/api/v2/workbench/auth/",
+                                        "/api/v2/workbench/account")):
+                return {"errorCode": "NOT_FOUND", "message": "本地游客无需账号"}, 404
+            g.current_user = {"userId": auth_service.DEMO_USER_ID}
+            return None
         token = auth_service.parse_bearer(request.headers.get("Authorization"))
         if request.method == "OPTIONS":
             return None
@@ -299,6 +314,7 @@ def create_app(repository_path: str | Path | None = None) -> Flask:
             },
             "auth": {
                 "mode": "bearer-or-demo" if demo_enabled() else "bearer",
+                "localGuest": local_guest,
                 "guestUserId": auth_service.DEMO_USER_ID if demo_enabled() else None,
                 "note": "游客仅访问 demo-user；真实用户数据需要有效会话",
             },

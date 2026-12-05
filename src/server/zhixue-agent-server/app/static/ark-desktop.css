@@ -217,6 +217,16 @@ button.primary:hover:not(:disabled) { background: #164643; }
 .auth-swap:hover { background: #d3e7df; border-color: #a9c9bf; }
 .auth-recovery-link { justify-self: center; padding: 10px 4px; border: 0; background: transparent; color: #225751; font-size: .83rem; font-weight: 600; }
 .auth-recovery-link:hover { background: transparent; text-decoration: underline; }
+.auth-alternatives { display: flex; justify-content: center; flex-wrap: wrap; gap: 0 12px; }
+.local-guest-setup { margin: 12px 0 18px; font-size: .86rem; }
+.local-guest-setup summary { cursor: pointer; }
+.local-guest-setup p { margin: 10px 0 5px; }
+.local-guest-setup code { overflow-wrap: anywhere; }
+.local-guest-open { display: block; padding: 10px 14px; border-radius: 8px; background: var(--brand); color: #fff; font-weight: 650; text-align: center; text-decoration: none; }
+.local-guest-open:hover { background: #164643; }
+.local-guest-return { margin: -18px 9px 16px; font-size: .77rem; }
+.local-guest-return a { color: inherit; text-underline-offset: 2px; }
+@media (max-width: 900px) { .local-guest-return { margin: 5px 0 8px; } }
 .auth-card .page-status:empty, .auth-recovery-dialog .page-status:empty { display: none; }
 .auth-recovery-dialog {
   position: fixed; inset: 0; margin: auto; width: min(420px, calc(100% - 32px));

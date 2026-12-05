@@ -1,5 +1,6 @@
 ﻿param(
   [ValidateRange(1, 65535)][int]$Port = 5000,
+  [switch]$Local,
   [switch]$Stop,
   [switch]$Status,
   [switch]$Restart,
@@ -10,12 +11,13 @@
   [string]$DeviceId = ''
 )
 
-# 一键启动 / 停止 / 查看 知学 Mate 后端：
+# 默认打开知序方舟公网工作台。带参数时可管理本机开发服务。
 #   API    : run.py --port 5000
 #   Worker : worker.py（知识库解析、交卷解析等后台任务）
 #
 # 用法：
-#   .\start-all.ps1            # 缺什么补什么；已在运行就跳过
+#   .\start-all.ps1            # 打开公网工作台
+#   .\start-all.ps1 -Local     # 启动本机开发后端及 Worker
 #   .\start-all.ps1 -Status    # 只看状态
 #   .\start-all.ps1 -Restart   # 先停再起
 #   .\start-all.ps1 -Stop           # 停本项目的 API 和 Worker
@@ -23,6 +25,11 @@
 #   .\start-all.ps1 -WithReminders  # 同时启动系统通知的提醒 Worker
 
 $ErrorActionPreference = 'Stop'
+
+if (-not $Local -and $PSBoundParameters.Count -eq 0) {
+  & (Join-Path (Split-Path -Parent $PSScriptRoot) 'open-workbench.cmd')
+  return
+}
 
 $Root = $PSScriptRoot
 $Srv = Join-Path $Root 'server\zhixue-agent-server'

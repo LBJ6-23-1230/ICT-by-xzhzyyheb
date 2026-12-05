@@ -25,6 +25,7 @@ import argparse
 import logging
 import os
 import sys
+from pathlib import Path
 
 
 def _load_env_file(path: str) -> None:
@@ -41,19 +42,15 @@ def _load_env_file(path: str) -> None:
 
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
-_load_env_file(os.path.join(_HERE, ".env"))
-os.environ.setdefault("DEMO_ENABLED", "0")
-
-from app import CONTRACT_VERSION, create_app  # noqa: E402  (必须在 .env 载入之后)
 
 _CONTRACT_HINT = "api-contract-v0.3"
 
 
-def _banner(app) -> None:
+def _banner(host, port, *, local_guest=False) -> None:
+	from app import CONTRACT_VERSION
 	from app.services.llm_runtime import configuration, vision_configuration
 	key_ready = bool(configuration()[0])
 	vision_ready = bool(vision_configuration()[0])
-	port = int(os.getenv("PORT", "5000"))
 	from app.agentarts import AgentArtsConfig
 
 	agentarts = AgentArtsConfig.from_env()
@@ -61,7 +58,7 @@ def _banner(app) -> None:
 	print("  知序方舟 · 学习工作台后端")
 	print("=" * 72)
 	print(f"  契约版本   : {CONTRACT_VERSION}")
-	print(f"  监听地址   : http://0.0.0.0:{port}")
+	print(f"  监听地址   : http://{host}:{port}")
 	print(f"  聊天层     : POST /api/agent/chat   (GET /api/agent/health 探针)")
 	print(f"  工作流层   : /api/v1/demo|workflows|profile|plans|exercises|traces|agent/proactive|experiments")
 	print(f"  云端链路   : POST /api/v2/agent/chat  (mode={agentarts.mode})")
@@ -75,30 +72,50 @@ def _banner(app) -> None:
 	print(f"  视觉模型   : {'凭据已配置，待调用验证' if vision_ready else '缺少凭据，题图识别暂不可用'}")
 	print(f"  API Key 头 : X-API-Contract-Version: {_CONTRACT_HINT}")
 	print("-" * 72)
-	print(f"  网页入口   : http://localhost:{port}/")
+	print(f"  网页入口   : http://localhost:{port}" + ("/demo?guest=local" if local_guest else "/"))
 	print("=" * 72)
+
+
+def _configure_local_guest():
+	directory = Path(_HERE) / "data" / "local-guest"
+	os.environ.update(
+		PYTHON_DOTENV_DISABLED="1", APP_ENV="development", ZHIXUE_ENV="development",
+		DEMO_ENABLED="1", ZHIXUE_ENABLE_DEV_TOOLS="0",
+		ZHIXUE_DB="sqlite:" + str(directory / "repository.sqlite"),
+		ZHIXUE_CHAT_DIR=str(directory / "chat"), FILE_STORAGE="local",
+		FILE_STORAGE_DIR=str(directory / "files"),
+		AGENTARTS_ENABLED="0", AGENTARTS_MODE="local", MCP_API_KEY="",
+		LLM_API_KEY="", DASHSCOPE_API_KEY="", LLM_VL_API_KEY="",
+	)
 
 
 if __name__ == "__main__":
 	parser = argparse.ArgumentParser(description="知序方舟学习工作台后端")
 	parser.add_argument("--check", action="store_true", help="只做配置自检，不启动服务")
-	parser.add_argument("--port", type=int, default=int(os.getenv("PORT", "5000")))
+	parser.add_argument("--port", type=int)
+	parser.add_argument("--local-guest", action="store_true", help="使用独立本地库启动本机游客工作台")
 	parser.add_argument("--quiet", action="store_true",
 		help="关闭 werkzeug 逐请求访问日志（供联调脚本使用，避免刷屏淹没检查结果）")
 	args = parser.parse_args()
 
-	os.environ["PORT"] = str(args.port)
-	# ZHIXUE_QUIET 必须在 create_app() 之前设置：
-	# _load_env_file 会读它来决定是否打印".env 未找到"提示。
 	if args.quiet:
 		os.environ["ZHIXUE_QUIET"] = "1"
 		logging.getLogger("werkzeug").setLevel(logging.ERROR)
+	if args.local_guest:
+		_configure_local_guest()
+	else:
+		_load_env_file(os.path.join(_HERE, ".env"))
+	os.environ.setdefault("DEMO_ENABLED", "0")
 
-	if not 1 <= args.port <= 65535:
+	port = args.port if args.port is not None else int(os.getenv("PORT", "5000"))
+	if not 1 <= port <= 65535:
 		parser.error("port must be between 1 and 65535")
-	_banner(None)
+	os.environ["PORT"] = str(port)
+	host = "127.0.0.1" if args.local_guest else "0.0.0.0"
+	_banner(host, port, local_guest=args.local_guest)
 	if args.check:
 		sys.exit(0)
 
-	application = create_app()
-	application.run(host="0.0.0.0", port=args.port, debug=False)
+	from app import create_app
+	application = create_app(local_guest=args.local_guest)
+	application.run(host=host, port=port, debug=False)

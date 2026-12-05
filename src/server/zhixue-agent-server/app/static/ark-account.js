@@ -8,6 +8,7 @@
   const recoveryHeading = $("authRecoveryHeading");
   const recoveryBack = $("authRecoveryBack");
   const phoneRecovery = $("authPhoneRecovery");
+  const localGuestDialog = $("authLocalGuestDialog");
   const webAuth = "/api/v2/workbench/auth";
   const signInControls = [$("authSubmit"), $("authSwitch"), recovery, $("authPasskey"), $("authFace"),
     $("authPhone"), $("authFaceVerify"), $("authRecoveryCode"), phoneRecovery.querySelector('button[type="submit"]')];
@@ -56,6 +57,8 @@
   }
 
   $("authSwitch").onclick = () => setMode(!registering);
+  $("authLocalGuest").onclick = () => localGuestDialog.showModal();
+  $("authLocalGuestClose").onclick = () => localGuestDialog.close();
   login.onsubmit = async event => {
     event.preventDefault();
     const account = { loginName: $("authAccount").value, password: $("authPassword").value };
@@ -367,6 +370,25 @@
   };
 
   async function boot() {
+    if (["localhost", "127.0.0.1"].includes(location.hostname) &&
+        new URLSearchParams(location.search).get("guest") === "local") {
+      const status = await getJson("/api/status").catch(() => null);
+      if (!status?.auth?.localGuest) {
+        $("authStatus").textContent = "本机服务尚未启用游客模式，请按「本地游客体验」中的命令启动。";
+        return;
+      }
+      window.workbenchLocalGuest = true;
+      window.workbenchToken = () => null;
+      $("localGuestReturn").hidden = false;
+      $("personalChip").hidden = true;
+      $("arkRankChip").hidden = true;
+      const chatMode = $("localChatMode");
+      chatMode.setAttribute("aria-pressed", "true");
+      chatMode.textContent = "回答来源 · 本地规则";
+      chatMode.disabled = true;
+      enter(null);
+      return;
+    }
     const note = sessionStorage.getItem("ark.web.login-notice");
     sessionStorage.removeItem("ark.web.login-notice");
     if (!window.workbenchToken()) {

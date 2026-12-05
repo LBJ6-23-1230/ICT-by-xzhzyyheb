@@ -24,6 +24,7 @@ v3.env
 data/repository.json
 /src/server/zhixue-agent-server/data/repository.json
 /src/server/zhixue-agent-server/data/repository.json.process.lock
+/src/server/zhixue-agent-server/data/local-guest/
 *.log
 *.tgz
 *.zip

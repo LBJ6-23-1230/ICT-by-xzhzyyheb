@@ -547,6 +547,7 @@
   }
 
   function setLocalMode(useLocal, announce = false) {
+    if (window.workbenchLocalGuest) return;
     const control = $("localChatMode");
     control.setAttribute("aria-pressed", String(useLocal));
     control.textContent = "回答来源 · " + (useLocal ? "本地规则 / 模型" : "AgentArts");

@@ -40,6 +40,26 @@ def call(client, path, body, token=None, origin=ORIGIN, method="POST"):
     return client.open(ROOT + path, method=method, base_url=ORIGIN, headers=headers, json=body)
 
 
+def test_local_guest_isolated_from_account_and_public_requests(monkeypatch, tmp_path):
+    monkeypatch.setenv("APP_ENV", "development")
+    monkeypatch.setenv("DEMO_ENABLED", "1")
+    monkeypatch.setenv("ZHIXUE_DB", "sqlite")
+    app = create_app(tmp_path / "local.json", local_guest=True)
+    client = app.test_client()
+    assert client.get("/api/status").get_json()["auth"]["localGuest"] is True
+    assert client.get("/api/v2/agent/catalog").status_code == 200
+    assert client.post("/api/v1/auth/register", json={}).status_code == 404
+    assert client.get("/api/v2/agent/catalog", headers={"Origin": "https://external.example"}).status_code == 403
+    assert client.get("/api/status", base_url="http://external.example").status_code == 400
+
+
+def test_guest_query_does_not_unlock_public_workbench(setup):
+    client, _, _ = setup
+    assert client.get("/demo?guest=local").status_code == 200
+    assert client.get("/api/status").get_json()["auth"]["localGuest"] is False
+    assert client.get("/api/v2/agent/catalog").status_code == 401
+
+
 class VirtualAuthenticator:
     def __init__(self):
         self.key = ec.generate_private_key(ec.SECP256R1())

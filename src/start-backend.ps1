@@ -1,6 +1,7 @@
 ﻿param(
     [ValidateRange(1, 65535)][int]$Port = 5000,
-    [switch]$Check
+    [switch]$Check,
+    [switch]$LocalGuest
 )
 $ErrorActionPreference = 'Stop'
 $srv = Join-Path $PSScriptRoot 'server\zhixue-agent-server'
@@ -28,18 +29,20 @@ try {
     }
     & $venvPy -m pip check
     if ($LASTEXITCODE -ne 0) { throw '依赖冲突，请检查 requirements.txt' }
+    $runArguments = @('--port', $Port)
+    if ($LocalGuest) { $runArguments += '--local-guest' }
     if ($Check) {
-        & $venvPy run.py --check --port $Port
+        & $venvPy run.py --check @runArguments
         if ($LASTEXITCODE -ne 0) { throw '配置检查失败' }
         return
     }
-    if (-not (Test-Path -LiteralPath '.env')) {
+    if (-not $LocalGuest -and -not (Test-Path -LiteralPath '.env')) {
         Copy-Item -LiteralPath '.env.example' -Destination '.env'
         Write-Host '已生成 .env；请按需配置模型和短信服务。'
     }
     $busy = @(Get-NetTCPConnection -State Listen -ErrorAction Stop | Where-Object { $_.LocalPort -eq $Port })
     if ($busy.Count -gt 0) { throw "端口 $Port 已占用，请指定 -Port 或确认原进程" }
-    & $venvPy run.py --port $Port
+    & $venvPy run.py @runArguments
     if ($LASTEXITCODE -ne 0) { throw '后端退出异常，请查看上方日志' }
 } finally {
     Pop-Location

@@ -913,6 +913,9 @@ def deactivate_user(repository: Repository, user_id: str) -> bool:
         repository.delete('study_tasks', task['taskId'])
     from app.services.chat_documents import clear as clear_documents
     clear_documents(repository, user_id)
+    from app.auth import passkeys, phone_recovery
+    passkeys.purge(repository, user_id)
+    phone_recovery.purge(repository, user)
     user["status"] = "deactivated"
     user["deactivatedAt"] = _iso(_now())
     repository.save(USERS, user_id, user)

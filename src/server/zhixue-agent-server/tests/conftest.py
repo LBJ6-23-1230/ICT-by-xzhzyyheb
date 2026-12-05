@@ -41,6 +41,7 @@ def isolate_embedding_cache():
 @pytest.fixture(autouse=True)
 def isolate_external_llm(monkeypatch):
 	"""Keep the test suite deterministic even when the local .env has a real key."""
+	monkeypatch.setenv("LLM_API_KEY", "")
 	monkeypatch.setenv("DASHSCOPE_API_KEY", "")
 
 

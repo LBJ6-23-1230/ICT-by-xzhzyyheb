@@ -75,10 +75,18 @@ def login(repo, account, password):
     if not user or user.get("status") != "active":
         raise auth.AuthError("UNAUTHORIZED", "账号或密码错误", 401)
     auth._verify_password(user, password)
+    return issue_login(repo, user)
+
+
+def issue_login(repo, user):
     user["lastLoginAt"] = auth._iso(auth._now())
     repo.save(auth.USERS, user["userId"], user)
     session = auth.create_session(repo, user["userId"])
     return {"user": auth._public_user(user), "token": session["token"], "expiresAt": session["expiresAt"]}
+
+
+def password_version(user):
+    return hashlib.sha256((user.get("passwordHash") or "").encode()).hexdigest()
 
 
 def sms_config():
@@ -89,6 +97,10 @@ def sms_config():
 def sms_configured():
     config = sms_config()
     return all(config[field] for field in ("endpoint", "app_key", "app_secret", "sender", "template_id"))
+
+
+class SmsDeliveryUnknown(auth.AuthError):
+    """The provider may have accepted the request before the response failed."""
 
 
 def send_binding_sms(phone, code):
@@ -117,8 +129,8 @@ def send_binding_sms(phone, code):
         response = requests.post(endpoint, data=form, headers=headers, timeout=8, allow_redirects=False)
         payload = response.json()
         accepted = response.ok and isinstance(payload, dict) and payload.get("code") == "000000"
-    except (requests.RequestException, ValueError):
-        accepted = False
+    except (requests.RequestException, ValueError) as error:
+        raise SmsDeliveryUnknown("SMS_DELIVERY_FAILED", "短信服务暂未确认验证码请求，请稍后重试", 503) from error
     if not accepted:
         raise auth.AuthError("SMS_DELIVERY_FAILED", "短信服务暂未接收验证码请求，请稍后重试", 503)
 

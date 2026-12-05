@@ -9,17 +9,22 @@
 #   5. 通过 MCP 查该账号 sessionRef 的上下文 → 课程与账号一致（能取到 sessionRef 时）
 #
 # 用法：
-#   bash src/tools/verify-account-isolation.sh                 # 默认参数
-#   bash src/tools/verify-account-isolation.sh ict-verify pass123 联调专用-1204
+#   ICT_VERIFY_PASSWORD='...' bash src/tools/verify-account-isolation.sh
+#   bash src/tools/verify-account-isolation.sh ict-verify '<验收账号密码>' 联调专用-1204
 #
 # 输出不含任何密钥，可直接贴给队友。
 set -uo pipefail
 
 GW=${GW:-http://127.0.0.1:5002}
 ACCOUNT="${1:-ict-verify}"
-PASSWORD="${2:-Verify12345}"
+PASSWORD="${2:-${ICT_VERIFY_PASSWORD:-}}"
 COURSE="${3:-联调专用-$(date +%m%d%H%M)}"
 MCP_ENV=/opt/zhixue/mcp.env
+
+if [ -z "$PASSWORD" ]; then
+  printf '%s\n' '请通过 ICT_VERIFY_PASSWORD 或第二个参数提供验收账号密码。' >&2
+  exit 2
+fi
 
 PASS=0
 FAIL=0

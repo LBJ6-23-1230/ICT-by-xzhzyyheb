@@ -3,8 +3,23 @@
   const gate = $("authGate");
   const workspace = $("signedInWorkspace");
   const login = $("authForm");
+  const recovery = $("authRecovery");
+  const recoveryDialog = $("authRecoveryDialog");
+  const recoveryHeading = $("authRecoveryHeading");
+  const recoveryBack = $("authRecoveryBack");
+  const phoneRecovery = $("authPhoneRecovery");
+  const webAuth = "/api/v2/workbench/auth";
+  const signInControls = [$("authSubmit"), $("authSwitch"), recovery, $("authPasskey"), $("authFace"),
+    $("authPhone"), $("authFaceVerify"), $("authRecoveryCode"), phoneRecovery.querySelector('button[type="submit"]')];
+  const recoveryViews = {
+    methods: { element: $("authRecoveryOptions"), title: "其他方式登录" },
+    face: { element: $("authFaceRecovery"), title: "人脸登录", opener: $("authFace") },
+    phone: { element: phoneRecovery, title: "手机号验证修改密码", opener: $("authPhone") },
+  };
   let registering = false;
   let user = null;
+  let recoveryView = "methods";
+  let deviceRequest = null;
 
   function enter(record) {
     user = record;
@@ -12,6 +27,14 @@
     workspace.hidden = false;
     ark.showPage("chat", $("newChat"), false);
     ark.loadWorkspace();
+  }
+
+  function finishLogin(response) {
+    if (!response.token || !response.user) throw new Error("请使用网页账号名登录，或选择其他找回方式。");
+    sessionStorage.setItem("ark.web.token", response.token);
+    login.reset();
+    recoveryDialog.close();
+    enter(response.user);
   }
 
   function setMode(register) {
@@ -29,6 +52,7 @@
     $("authSubmit").textContent = register ? "创建账号并登录" : "登录";
     $("authSwitch").textContent = register ? "返回登录" : "注册";
     $("authStatus").textContent = "";
+    recovery.hidden = register;
   }
 
   $("authSwitch").onclick = () => setMode(!registering);
@@ -39,19 +63,127 @@
     // 不发 phone、也不发 seedDemoData：
     // 按团队约定，账号名注册只建空号（学习数据为空），手机号在个人中心单独绑定；
     // 演示数据请用游客身份 demo-user，或注册后手动建课程。
-    $("authSubmit").disabled = $("authSwitch").disabled = true;
-    $("authStatus").textContent = registering ? "正在创建账号…" : "正在登录…";
-    try {
+    void signIn($("authStatus"), registering ? "正在创建账号…" : "正在登录…", async () => {
       const response = await ark.http("/api/v1/auth/" + (registering ? "register" : "login"), "POST", account);
-      if (!response.token || !response.user) throw new Error("该手机号关联多个旧账号，请使用网页账号名登录。");
-      sessionStorage.setItem("ark.web.token", response.token);
-      login.reset();
-      enter(response.user);
-    } catch (error) {
-      $("authStatus").textContent = error.message;
-    } finally {
-      $("authSubmit").disabled = $("authSwitch").disabled = false;
+      finishLogin(response);
+      return "";
+    });
+  };
+
+  async function usePasskey(intent, passwordValue, { preferDevice = false, signal } = {}) {
+    if (location.hostname === "127.0.0.1") {
+      throw new Error("本机预览请改用 localhost，再使用通行密钥。");
     }
+    const registration = intent === "register";
+    const parse = registration ? window.PublicKeyCredential?.parseCreationOptionsFromJSON
+      : window.PublicKeyCredential?.parseRequestOptionsFromJSON;
+    if (!window.isSecureContext || !navigator.credentials || !parse) {
+      throw new Error("此浏览器或网址暂不支持通行密钥，请尝试密码或已绑定手机号。");
+    }
+    const options = registration ? "registration-options" : "authentication-options";
+    const request = await ark.http(`${webAuth}/passkeys/${options}`, "POST", registration ? { password: passwordValue } : {});
+    let credential;
+    try {
+      const publicKey = parse.call(window.PublicKeyCredential, request.publicKey);
+      if (preferDevice) publicKey.hints = ["client-device"];
+      credential = await navigator.credentials[registration ? "create" : "get"]({ publicKey, signal });
+    } catch (error) {
+      if (error.name === "NotAllowedError" || error.name === "AbortError") {
+        throw new Error("设备验证已取消、超时或未找到可用密钥，请重试或选择其他方式。");
+      }
+      if (error.name === "InvalidStateError") throw new Error("此设备上的通行密钥已绑定。");
+      throw new Error("设备验证暂不可用，请检查浏览器和系统的登录设置。");
+    }
+    if (!credential) throw new Error("设备验证已取消，请重试。");
+    signal?.throwIfAborted();
+    return ark.http(`${webAuth}/passkeys/${intent}`, "POST", {
+      flowId: request.flowId, credential: credential.toJSON(),
+    });
+  }
+
+  async function showProgress(controls, output, message, task) {
+    controls.forEach(control => { control.disabled = true; });
+    output.textContent = message;
+    try { output.textContent = await task(); }
+    catch (error) { output.textContent = error.message; }
+    finally { controls.forEach(control => { control.disabled = false; }); }
+  }
+
+  function signIn(output, message, task) {
+    if (!signInControls[0].disabled) return showProgress(signInControls, output, message, task);
+  }
+
+  function setRecoveryView(view) {
+    recoveryView = view;
+    for (const [key, entry] of Object.entries(recoveryViews)) entry.element.hidden = key !== view;
+    recoveryHeading.textContent = recoveryViews[view].title;
+    recoveryBack.hidden = view === "methods";
+    recoveryDialog.scrollTop = 0;
+  }
+
+  recovery.onclick = () => {
+    setRecoveryView("methods");
+    recoveryDialog.showModal();
+    recoveryHeading.focus();
+  };
+  $("authRecoveryClose").onclick = () => recoveryDialog.close();
+  recoveryDialog.addEventListener("close", () => {
+    deviceRequest?.abort();
+    phoneRecovery.reset();
+    for (const id of ["authPasskeyStatus", "authFaceStatus", "authRecoveryStatus"]) $(id).textContent = "";
+  });
+  $("authFace").onclick = () => {
+    setRecoveryView("face");
+    recoveryHeading.focus();
+  };
+  $("authPhone").onclick = () => {
+    setRecoveryView("phone");
+    recoveryHeading.focus();
+  };
+  recoveryBack.onclick = () => {
+    deviceRequest?.abort();
+    const opener = recoveryViews[recoveryView].opener;
+    setRecoveryView("methods");
+    (opener?.disabled ? recoveryHeading : opener)?.focus();
+  };
+
+  function deviceLogin(status, preferDevice = false) {
+    return signIn(status, "正在打开设备验证…", async () => {
+      const controller = new AbortController();
+      deviceRequest = controller;
+      try {
+        const response = await usePasskey("login", undefined, { preferDevice, signal: controller.signal });
+        if (!controller.signal.aborted && recoveryDialog.open) finishLogin(response);
+      } catch (error) {
+        if (!controller.signal.aborted) throw error;
+      } finally {
+        deviceRequest = null;
+      }
+      return "";
+    });
+  }
+
+  $("authPasskey").onclick = () => deviceLogin($("authPasskeyStatus"));
+  $("authFaceVerify").onclick = () => deviceLogin($("authFaceStatus"), true);
+
+  $("authRecoveryCode").onclick = () => {
+    if (!phoneRecovery.elements.phone.reportValidity()) return;
+    void signIn($("authRecoveryStatus"), "正在请求验证码…", async () => {
+      const data = await ark.http(`${webAuth}/phone-recovery/code`, "POST", { phone: phoneRecovery.elements.phone.value });
+      if (recoveryDialog.open && recoveryView === "phone") phoneRecovery.elements.code.focus();
+      return `若该手机号已绑定，请查收短信。${data.resendAfterSeconds} 秒后可重新获取。`;
+    });
+  };
+
+  phoneRecovery.onsubmit = event => {
+    event.preventDefault();
+    void signIn($("authRecoveryStatus"), "正在重置密码…", async () => {
+      const result = await ark.http(`${webAuth}/phone-recovery/reset`, "POST", Object.fromEntries(new FormData(phoneRecovery)));
+      finishLogin(result);
+      ark.showNotice(result.user.loginName ? "密码已重置。你的账号名为「" + result.user.loginName + "」。"
+        : "密码已重置。下次可使用已绑定手机号登录。");
+      return "";
+    });
   };
 
   function avatar(record) {
@@ -63,7 +195,7 @@
 
   const actions = [
     ["nickname", "修改昵称"], ["avatar", "修改头像"], ["phone", "绑定或更换手机号"],
-    ["password", "修改密码"], ["logout", "退出登录"], ["close", "注销账号"]
+    ["password", "修改密码"], ["passkeys", "通行密钥"], ["logout", "退出登录"], ["close", "注销账号"]
   ];
   ark.loadAccountPanel = async () => {
     const box = $("accountPanel");
@@ -108,6 +240,51 @@
     return form;
   }
 
+  function managePasskeys(box) {
+    const form = sheet(box, '<p>启用后，可用系统的刷脸、指纹或 PIN 登录。</p>' +
+      label("当前密码", password("password", "current-password")), "绑定通行密钥", async data => {
+      await usePasskey("register", data.password);
+      form.reset();
+      await refreshKeys();
+      return "通行密钥已绑定。";
+    });
+    const list = document.createElement("ul");
+    list.className = "record-list account-passkeys";
+    list.setAttribute("aria-label", "已绑定通行密钥");
+    box.append(list);
+    const output = form.lastElementChild;
+
+    async function refreshKeys() {
+      try {
+        const { passkeys } = await getJson(`${webAuth}/passkeys`);
+        const keys = passkeys.map(key => {
+          const row = document.createElement("li");
+          row.className = "record-row";
+          const name = document.createElement("span");
+          name.textContent = "绑定于 " + new Date(key.createdAt).toLocaleString();
+          const remove = document.createElement("button");
+          remove.type = "button";
+          remove.textContent = "移除";
+          remove.setAttribute("aria-label", "移除" + name.textContent + "的通行密钥");
+          remove.onclick = () => {
+            if (!form.elements.password.reportValidity()) return;
+            void showProgress([remove], output, "正在移除…", async () => {
+              await ark.http(`${webAuth}/passkeys/${encodeURIComponent(key.id)}`, "DELETE", { password: form.elements.password.value });
+              form.reset();
+              await refreshKeys();
+              return "通行密钥已移除。";
+            });
+          };
+          row.append(name, remove);
+          return row;
+        });
+        list.replaceChildren(...keys);
+        list.hidden = !keys.length;
+      } catch (error) { output.textContent = error.message; }
+    }
+    void refreshKeys();
+  }
+
   function accountPage(action) {
     if (!user) return;
     if (action === "logout") return void logout();
@@ -139,6 +316,8 @@
           form.reset();
           return "密码已修改。";
         });
+    } else if (action === "passkeys") {
+      managePasskeys(box);
     } else if (action === "phone") {
       const form = sheet(box, ark.notice(user.phoneMasked ? "当前绑定 " + user.phoneMasked : "当前账号还没有绑定手机号。") +
         label("要绑定的手机号", '<input name="phone" type="tel" autocomplete="tel" required maxlength="28">') +

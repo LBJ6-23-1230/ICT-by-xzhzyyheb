@@ -1,78 +1,118 @@
 #!/usr/bin/env bash
-# 云端联调验收：在服务器上跑，按《八、云端联调验收与交接》三条逐项自测。
-# 输出**不含密钥**，可直接贴给队友。
-#
-# 用法：
-#   bash src/tools/cloud-acceptance.sh            # 默认用演示账号
-#   bash src/tools/cloud-acceptance.sh ict-verify # 指定联调账号名（仅用于日志展示）
-set -uo pipefail
+# 用服务器上的独立验收账号检查网关、AgentArts 和 MCP。
+# ICT_VERIFY_ACCOUNT 默认为 ict-verify，通过 ICT_VERIFY_PASSWORD 提供密码。
+# MCP_API_KEY 可从同机 zhixue-mcp 服务的有效环境读取。
+set -eu
 
-GW=http://127.0.0.1:5002
-ENV_MCP=/opt/zhixue/mcp.env
-ENV_GW=/opt/zhixue-v3/v3.env
-ACCOUNT="${1:-demo-user}"
+exec python3 - <<'PY'
+import json
+import os
+from pathlib import Path
+import ssl
+import subprocess
+import sys
+from urllib.error import HTTPError, URLError
+from urllib.request import Request, urlopen
+from uuid import uuid4
 
-MCPKEY=$(grep '^MCP_API_KEY=' "$ENV_MCP" | cut -d= -f2)
-MCP_PORT=$(systemctl cat zhixue-mcp 2>/dev/null | grep -o -- '--port [0-9]*' | awk '{print $2}' | head -1)
-MCP_PORT=${MCP_PORT:-443}
-MCP_URL="https://127.0.0.1:${MCP_PORT}/mcp"
+gateway = os.getenv("GW", "http://127.0.0.1:5002").rstrip("/")
+mcp_url = os.getenv("MCP_URL", "https://127.0.0.1:443/mcp")
+account = os.getenv("ICT_VERIFY_ACCOUNT", "ict-verify")
+password = os.getenv("ICT_VERIFY_PASSWORD")
+if not password:
+    sys.exit("请通过 ICT_VERIFY_PASSWORD 提供独立验收账号密码。")
 
-line() { printf '%s\n' "------------------------------------------------------------"; }
 
-line
-echo "环境信息（不含密钥）"
-echo "  工作台      : $GW/demo"
-echo "  MCP 地址    : $MCP_URL"
-echo "  MCP 端口    : $MCP_PORT"
-echo "  数据库      : $(grep '^ZHIXUE_DB=' "$ENV_GW" | cut -d= -f2-)"
-echo "  联调账号    : $ACCOUNT"
-echo "  git 版本    : $(cd /opt/zhixue 2>/dev/null && git rev-parse --short HEAD 2>/dev/null || echo 'N/A')"
+def service_setting(unit, name):
+    try:
+        pid = subprocess.check_output(
+            ["systemctl", "show", "-p", "MainPID", "--value", unit],
+            text=True, stderr=subprocess.DEVNULL,
+        ).strip()
+        prefix = name.encode() + b"="
+        return next((item[len(prefix):].decode() for item in
+                     Path(f"/proc/{pid}/environ").read_bytes().split(b"\0")
+                     if item.startswith(prefix)), "")
+    except (OSError, subprocess.CalledProcessError):
+        return ""
 
-line
-echo "① 后端 → AgentArts：发一轮对话，应收到完整回复"
-RESP=$(curl -sN --max-time 120 -X POST "$GW/api/v2/agent/chat" \
-  -H "Content-Type: application/json" \
-  -d "{\"message\":\"列出我已有的课程\",\"sessionId\":\"accept-$(date +%s)\"}" 2>/dev/null)
-RUN_ID=$(printf '%s' "$RESP" | grep -o '"runId": "[^"]*"' | head -1 | cut -d'"' -f4)
-WF=$(printf '%s' "$RESP" | grep -o '"workflowName": "[^"]*"' | head -1 | cut -d'"' -f4)
-DELTA=$(printf '%s' "$RESP" | grep -o '"delta": "[^"]*"' | head -1 | cut -d'"' -f4)
-echo "  runId        : ${RUN_ID:-<空>}"
-echo "  命中工作流   : ${WF:-<未分派>}"
-echo "  首段回复     : ${DELTA:-<空>}"
 
-line
-echo "② MCP 工具：用演示 sessionRef 调 get_learning_context"
-CTX=$(curl -sk --max-time 30 -X POST "$MCP_URL" \
-  -H "Content-Type: application/json" -H "X-API-Key: $MCPKEY" \
-  -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_learning_context","arguments":{"sessionRef":"sref-demo-0000000000000001"}}}' 2>/dev/null)
-printf '%s' "$CTX" | python3 -c "
-import sys, json
+def request(url, body=None, headers=None, *, timeout=30, context=None):
+    data = None if body is None else json.dumps(body).encode()
+    return urlopen(Request(url, data=data, headers={
+        "Content-Type": "application/json", **(headers or {}),
+    }), timeout=timeout, context=context)
+
+
+def require(condition, message):
+    if not condition:
+        sys.exit(message)
+
+
+def main():
+    mcp_key = os.getenv("MCP_API_KEY") or service_setting("zhixue-mcp", "MCP_API_KEY")
+    require(mcp_key, "找不到 MCP_API_KEY。请在服务器上运行或从受保护的环境提供。")
+    database = service_setting("zhixue-gateway", "ZHIXUE_DB")
+    if database:
+        print("数据库类型:", database.split(":", 1)[0], flush=True)
+    with request(gateway + "/ready") as response:
+        require(json.load(response).get("status") == "ready", "网关未就绪。")
+    with request(gateway + "/api/v1/auth/login", {"loginName": account, "password": password}) as response:
+        token = json.load(response).get("token")
+    require(token, "无法获取验收账号会话。")
+    auth = {"Authorization": "Bearer " + token}
+
+    runtime_url = gateway + "/api/v2/agent/runtime"
+    with request(runtime_url, headers=auth) as response:
+        runtime = json.load(response)
+    require(runtime.get("mode") == "cloud" and runtime.get("ready"), "AgentArts 云端运行时未就绪。")
+    print("AgentArts 运行时就绪", flush=True)
+
+    with request(gateway + "/api/v2/agent/chat", {
+        "message": "列出我已有的课程", "sessionId": "accept-" + uuid4().hex,
+    }, auth, timeout=120) as response:
+        events = [json.loads(line[6:]) for line in response if line.startswith(b"data: ")]
+    run_id = next((event["runId"] for event in events if event.get("runId")), "")
+    workflows = {event.get("workflowName") for event in events if event.get("workflowName")}
+    replies = [event for event in events
+               if event.get("type") == "agent_message" and (event.get("delta") or "").strip()]
+    finished = any(event.get("type") == "run_finished" and not event.get("incomplete") for event in events)
+    require(run_id and "wf-butler" in workflows and replies and finished, "未收到完整学习管家云端回复。")
+    print("AgentArts 工作流通过: wf-butler", run_id, flush=True)
+
+    # 现有演示实例只在本机直连时接受其自签名证书。传入公网 URL 时校验证书。
+    context = ssl._create_unverified_context() if mcp_url == "https://127.0.0.1:443/mcp" else None
+
+    def rpc(method, **params):
+        with request(mcp_url, {"jsonrpc": "2.0", "id": 1, "method": method, "params": params},
+                     {"X-API-Key": mcp_key}, context=context) as response:
+            return json.load(response)["result"]
+
+    tools = rpc("tools/list")["tools"]
+    require(len(tools) == 12, "MCP 工具数量与预期不符。")
+    print("MCP 工具数量:", len(tools), flush=True)
+    context_result = rpc(
+        "tools/call", name="get_learning_context",
+        arguments={"sessionRef": os.getenv("MCP_VERIFY_SESSION_REF", "sref-demo-0000000000000001")},
+    )
+    result = json.loads(context_result["content"][0]["text"])
+    require(result.get("ok"), "MCP 上下文读取失败。")
+    print("MCP 上下文读取通过", flush=True)
+
+    try:
+        with request(runtime_url):
+            pass
+    except HTTPError as error:
+        require(error.code == 401, f"匿名访问返回 HTTP {error.code}，期望 401。")
+    else:
+        sys.exit("匿名请求能够访问 AgentArts 运行时。")
+    print("匿名请求返回 HTTP 401")
+
+
 try:
-    d = json.load(sys.stdin)
-    t = json.loads(d['result']['content'][0]['text'])
-    data = t.get('data') or {}
-    print('  ok           :', t.get('ok'))
-    print('  userId       :', data.get('userId'))
-    print('  课程         :', [c.get('courseName') for c in (data.get('courses') or [])][:5])
-    print('  截止         :', [d.get('title') for d in (data.get('deadlines') or [])][:3])
-except Exception as e:
-    print('  解析失败     :', type(e).__name__, str(e)[:100])
-"
-
-line
-echo "③ MCP 工具清单：应为 12 个"
-cd /opt/zhixue && python3 -m zhixue_mcp.server --check 2>/dev/null | head -3
-
-line
-echo "④ 运行时配置（网关侧）"
-curl -s "$GW/api/v2/agent/runtime" | python3 -c "
-import sys, json
-d = json.load(sys.stdin)
-print('  mode         :', d.get('mode'))
-print('  ready        :', d.get('ready'))
-print('  missing      :', d.get('missing'))
-print('  runtimeName  :', d.get('runtimeName'))
-" 2>/dev/null || echo "  <读取失败>"
-
-line
-echo "完成。把以上输出（不含密钥）与平台「调试」截图一起发给队友。"
+    main()
+except HTTPError as error:
+    sys.exit(f"验收请求返回 HTTP {error.code}。")
+except (URLError, OSError, KeyError, ValueError) as error:
+    sys.exit(f"验收失败: {type(error).__name__}。")
+PY

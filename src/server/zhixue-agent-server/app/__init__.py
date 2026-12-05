@@ -156,6 +156,8 @@ def create_app(repository_path: str | Path | None = None) -> Flask:
     app.register_blueprint(agentarts_api)
     from app.api.workbench import workbench_api
     app.register_blueprint(workbench_api)
+    from app.api.workbench_auth import PUBLIC_PATHS, workbench_auth
+    app.register_blueprint(workbench_auth)
     app.register_blueprint(profile_api)
     app.register_blueprint(plans_api)
     app.register_blueprint(partner_match_api)
@@ -213,7 +215,7 @@ def create_app(repository_path: str | Path | None = None) -> Flask:
                       "/api/v1/auth/send-code", "/api/v1/auth/verify-code", "/api/v1/auth/login-with-huawei"}
             if "/demo/" in request.path or request.path.startswith("/api/v1/experiments"):
                 return {"errorCode": "NOT_FOUND", "message": "resource not found", "details": None}, 404
-            if not g.current_user and request.path not in public:
+            if not g.current_user and request.path not in public and request.path not in PUBLIC_PATHS:
                 return {"errorCode": "UNAUTHORIZED", "message": "请先登录", "details": None}, 401
 
     @app.before_request

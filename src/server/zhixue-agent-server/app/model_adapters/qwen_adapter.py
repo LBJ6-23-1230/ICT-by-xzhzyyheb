@@ -20,9 +20,7 @@ class QwenAdapter(ModelAdapter):
 		self.completion = completion
 		self.timeout_seconds = timeout_seconds if timeout_seconds is not None else min(
 			llm_runtime.seconds("LLM_DECISION_TIMEOUT_SECONDS", 8), llm_runtime.seconds("LLM_TIMEOUT_SECONDS", 30))
-		self.api_key = api_key if api_key is not None else os.getenv("DASHSCOPE_API_KEY", "")
-		self.base_url = (base_url or os.getenv(
-			"LLM_BASE_URL", "https://dashscope.aliyuncs.com/compatible-mode/v1")).rstrip("/")
+		self.api_key, self.base_url = llm_runtime.configuration(api_key, base_url)
 		self.model = (
 			(model or "").strip()
 			or os.getenv("LLM_DECISION_MODEL", "").strip()
@@ -37,9 +35,8 @@ class QwenAdapter(ModelAdapter):
 			load_dotenv()
 		except ImportError:
 			pass
-		if not os.getenv("DASHSCOPE_API_KEY", "").strip():
-			return None
-		return cls()
+		adapter = cls()
+		return adapter if adapter.api_key else None
 
 	def _thinking_disabled(self) -> bool:
 		"""决策只输出一个 JSON，思维链纯属浪费延迟（且会占满超时预算）。

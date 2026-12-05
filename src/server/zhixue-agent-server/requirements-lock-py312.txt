@@ -57,3 +57,9 @@ gunicorn==23.0.0; sys_platform != 'win32'
 cryptography==50.0.2
 cffi==2.1.1; platform_python_implementation != 'PyPy'
 pycparser==3.12
+# WebAuthn passkeys.
+webauthn==3.0.1
+cbor2==6.3.0
+pyasn1==0.6.5
+pyasn1-modules==0.4.2
+pyOpenSSL==26.5.1

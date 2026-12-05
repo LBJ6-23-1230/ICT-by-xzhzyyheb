@@ -55,6 +55,11 @@ class StagedRepository(Repository):
     def list(self, collection):
         return [self.get(collection, item_id) for item_id in self.ids(collection)]
 
+    def query(self, collection, filters=None, *, limit=None, after=None):
+        if any(name == collection for name, _ in self._saves) or any(name == collection for name, _ in self._deletes):
+            return super().query(collection, filters, limit=limit, after=after)
+        return self.repository.query(collection, filters, limit=limit, after=after)
+
     def delete(self, collection, item_id):
         if self._committed:
             raise RuntimeError("operation has already committed")

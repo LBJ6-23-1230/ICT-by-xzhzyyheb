@@ -75,7 +75,7 @@ def _banner(app) -> None:
 	print(f"  视觉模型   : {'凭据已配置，待调用验证' if vision_ready else '缺少凭据，题图识别暂不可用'}")
 	print(f"  API Key 头 : X-API-Contract-Version: {_CONTRACT_HINT}")
 	print("-" * 72)
-	print(f"  网页入口   : http://127.0.0.1:{port}/")
+	print(f"  网页入口   : http://localhost:{port}/")
 	print("=" * 72)
 
 

@@ -348,8 +348,9 @@ def test_qwen_adapter_without_key_is_explicitly_unavailable(monkeypatch):
         QwenAdapter(api_key="").complete({})
 
 
-def test_qwen_adapter_reads_explicit_configuration_without_exposing_secret(monkeypatch):
-    monkeypatch.setenv("DASHSCOPE_API_KEY", "configured-key")
+@pytest.mark.parametrize("credential_variable", ["DASHSCOPE_API_KEY", "LLM_API_KEY"])
+def test_qwen_adapter_reads_explicit_configuration_without_exposing_secret(monkeypatch, credential_variable):
+    monkeypatch.setenv(credential_variable, "configured-key")
     monkeypatch.setenv("LLM_BASE_URL", "https://example.test/api/v1")
     monkeypatch.setenv("LLM_MODEL", "qwen-vl-plus")
     # 显式空值可阻止 python-dotenv 把开发机 `.env` 的值重新注入。
@@ -358,6 +359,7 @@ def test_qwen_adapter_reads_explicit_configuration_without_exposing_secret(monke
     adapter = QwenAdapter.from_environment()
 
     assert adapter is not None
+    assert adapter.api_key == "configured-key"
     assert adapter.base_url == "https://example.test/api/v1"
     assert adapter.model == "qwen-vl-plus"
 

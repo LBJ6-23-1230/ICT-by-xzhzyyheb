@@ -1,17 +1,18 @@
 """Browser-only passkey and password recovery endpoints."""
 
 import os
+from ipaddress import ip_address
 from urllib.parse import urlsplit
 
 from flask import Blueprint, current_app, g, request
 
-from app.auth import passkeys, phone_recovery, service as auth
+from app.auth import passkeys, phone_recovery, service as auth, web_accounts
 from app.settings import production
 
 
 PREFIX = "/api/v2/workbench/auth"
 PUBLIC_PATHS = {PREFIX + suffix for suffix in (
-    "/passkeys/authentication-options", "/passkeys/login", "/phone-recovery/code", "/phone-recovery/reset",
+    "/status", "/passkeys/authentication-options", "/passkeys/login", "/phone-recovery/code", "/phone-recovery/reset",
 )}
 workbench_auth = Blueprint("workbench_auth", __name__, url_prefix=PREFIX)
 
@@ -26,7 +27,7 @@ def auth_error(error):
     return {"errorCode": error.error_code, "message": error.message, "details": error.details or None}, error.status
 
 
-def _site(*, passkey=False):
+def _recovery_site():
     configured = os.getenv("WEBAUTHN_ORIGIN", "").strip().rstrip("/")
     expected = configured or request.host_url.rstrip("/")
     try:
@@ -38,13 +39,29 @@ def _site(*, passkey=False):
                                                           address.query, address.fragment))
                  and expected == f"{address.scheme}://{host}" + (f":{address.port}" if address.port else ""))
     except ValueError:
-        valid, local, host = False, False, None
-    if not valid or not (configured or local):
-        raise auth.AuthError("AUTH_ORIGIN_REQUIRED", "此站点需要配置 HTTPS 登录地址", 503)
+        return "", ""
+    return (expected, host) if valid and (configured or local) else ("", "")
+
+
+def _supports_passkeys(host):
+    if not host:
+        return False
+    try:
+        ip_address(host)
+    except ValueError:
+        return True
+    return False
+
+
+def _site(*, passkey=False):
+    expected, host = _recovery_site()
+    if not expected:
+        raise auth.AuthError("AUTH_ORIGIN_REQUIRED", "请使用工作台的 HTTPS 正式地址进行账号找回", 503)
     if request.headers.get("Origin") != expected:
         raise auth.AuthError("AUTH_ORIGIN_MISMATCH", "请从工作台的正式网址发起验证", 403)
-    if passkey and host == "127.0.0.1":
-        raise auth.AuthError("PASSKEY_LOCALHOST_REQUIRED", "本机预览请使用 localhost 地址绑定或使用通行密钥", 400)
+    if passkey and not _supports_passkeys(host):
+        message = "本机预览请使用 localhost" if host == "127.0.0.1" else "请使用工作台的 HTTPS 域名验证通行密钥"
+        raise auth.AuthError("PASSKEY_DOMAIN_REQUIRED", message, 400)
     return expected, host
 
 
@@ -72,11 +89,22 @@ def list_passkeys():
     return {"passkeys": passkeys.list_keys(_repo(), g.current_user["userId"])}
 
 
+@workbench_auth.get("/status")
+def recovery_status():
+    expected, host = _recovery_site()
+    on_site = bool(expected) and request.host_url.rstrip("/") == expected
+    return {"origin": expected if expected.startswith("https://") else "",
+            "passkeyReady": on_site and _supports_passkeys(host),
+            "smsReady": on_site and web_accounts.sms_configured()}
+
+
 @workbench_auth.post("/passkeys/registration-options")
 def passkey_registration_options():
     token = _token()
     origin, rp_id = _site(passkey=True)
-    return passkeys.registration_options(_repo(), token, _body().get("password"), origin, rp_id)
+    data = _body()
+    return passkeys.registration_options(_repo(), token, data.get("password"), origin, rp_id,
+                                         platform=data.get("platform") is True)
 
 
 @workbench_auth.post("/passkeys/register")

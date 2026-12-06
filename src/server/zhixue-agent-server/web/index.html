@@ -249,6 +249,8 @@
     <h2 id="authRecoveryHeading" tabindex="-1">其他方式登录</h2>
     <button type="button" id="authRecoveryClose" class="auth-recovery-close" aria-label="关闭登录方式">×</button>
   </header>
+  <p class="auth-recovery-note" id="authRecoveryAvailability" role="status"></p>
+  <a class="auth-recovery-link" id="authRecoveryOrigin" hidden>打开正式登录地址</a>
   <div class="auth-recovery-options" id="authRecoveryOptions">
     <button type="button" id="authPasskey">通行密钥登录</button>
     <button type="button" id="authFace">人脸登录</button>
@@ -256,16 +258,20 @@
     <p class="page-status" id="authPasskeyStatus" role="status"></p>
   </div>
   <div id="authFaceRecovery" hidden>
-    <p class="auth-recovery-note">设备已设置系统人脸验证并绑定通行密钥后，可以刷脸登录。设备不支持刷脸时，系统可能要求 PIN 或指纹。网页摄像头刷脸尚未开通。</p>
+    <p class="auth-recovery-note">请先在系统设置中录入人脸，再到个人中心绑定此设备。登录时由系统验证，系统可能提供指纹或 PIN。</p>
     <button type="button" id="authFaceVerify" class="primary">打开设备验证</button>
     <p class="page-status" id="authFaceStatus" role="status"></p>
   </div>
   <form id="authPhoneRecovery" hidden>
-    <label class="field-label">已绑定手机号<input name="phone" type="tel" autocomplete="tel" required maxlength="28"></label>
-    <button type="button" id="authRecoveryCode">发送短信验证码</button>
-    <label class="field-label">短信验证码<input name="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" required></label>
-    <label class="field-label">新密码<input name="newPassword" type="password" autocomplete="new-password" minlength="6" maxlength="72" required></label>
-    <button type="submit" class="primary">重置密码并登录</button>
+    <p class="auth-recovery-note" id="authSmsAvailability">正在检查短信服务…</p>
+    <fieldset class="auth-sms-fields" id="authSmsFields" disabled hidden>
+      <label class="field-label">已绑定手机号<input name="phone" type="tel" autocomplete="tel" required maxlength="28"></label>
+      <button type="button" id="authRecoveryCode">发送短信验证码</button>
+      <label class="field-label">短信验证码<input name="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" required></label>
+      <label class="field-label">新密码<input name="newPassword" type="password" autocomplete="new-password" minlength="6" maxlength="72" required></label>
+      <label class="field-label">确认新密码<input name="confirmPassword" type="password" autocomplete="new-password" minlength="6" maxlength="72" required></label>
+      <button type="submit" class="primary">重置密码并登录</button>
+    </fieldset>
     <p class="page-status" id="authRecoveryStatus" role="status"></p>
   </form>
   <button type="button" id="authRecoveryBack" class="auth-recovery-link" hidden>返回登录方式</button>

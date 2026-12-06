@@ -83,9 +83,13 @@ def conversation(session_id):
     rows = repository().query(TURNS, {"owner": owner, "sessionId": session_id})
     if not rows:
         return problem("会话不存在", 404)
-    turns = [dict({key: row[key] for key in ("turnId", "question", "reply", "status", "createdAt")},
-                  channel=row.get("channel", "agentarts"))
-             for row in sorted(rows, key=lambda row: (row["createdAt"], row["turnId"]))]
+    turns = []
+    for row in sorted(rows, key=lambda row: (row["createdAt"], row["turnId"])):
+        turn = {key: row[key] for key in ("turnId", "question", "reply", "status", "createdAt")}
+        turn["channel"] = row.get("channel", "agentarts")
+        if "skillId" in row:
+            turn["skillId"] = row["skillId"]
+        turns.append(turn)
     return private_json(sessionId=session_id, turns=turns)
 
 
@@ -98,6 +102,15 @@ def save_turn(session_id, turn_id):
     question = trimmed(data.get("question"), 4000)
     if not question or data.get("status") not in ("completed", "failed"):
         return problem("请提供问题及完成状态")
+    channel = data.get("channel")
+    skill = {}
+    if channel == "skill":
+        skill_id = data.get("skillId")
+        if not isinstance(skill_id, str) or not re.fullmatch(r"[a-z][a-z-]{0,31}", skill_id):
+            return problem("无效的技能")
+        skill["skillId"] = skill_id
+    elif channel != "local":
+        channel = "agentarts"
     key = hashlib.sha256(f"{owner}\0{session_id}\0{turn_id}".encode()).hexdigest()
     repo = repository()
     with repo.transaction():
@@ -105,7 +118,7 @@ def save_turn(session_id, turn_id):
             repo.save(TURNS, key, {
                 "owner": owner, "sessionId": session_id, "turnId": turn_id, "question": question,
                 "reply": trimmed(data.get("reply"), 12000), "status": data["status"],
-                "channel": "local" if data.get("channel") == "local" else "agentarts",
+                "channel": channel, **skill,
                 "createdAt": datetime.now(timezone.utc).isoformat(),
             })
     return private_json(ok=True)

@@ -142,6 +142,71 @@ def test_passkey_options_are_scoped_to_the_trusted_origin(setup):
     assert len(base64url_to_bytes(options["challenge"])) >= 32
 
 
+def test_public_recovery_status_uses_configured_domain_without_revealing_sms_secrets(setup, monkeypatch):
+    client, _, _ = setup
+    monkeypatch.setenv("WEBAUTHN_ORIGIN", "https://study.example.com")
+    monkeypatch.setattr(web_accounts, "sms_configured", lambda: True)
+    on_http = client.get(ROOT + "/status", base_url="http://192.0.2.5:5002")
+    assert on_http.get_json() == {"origin": "https://study.example.com", "passkeyReady": False, "smsReady": False}
+    on_https = client.get(ROOT + "/status", base_url="https://study.example.com")
+    assert on_https.get_json() == {"origin": "https://study.example.com", "passkeyReady": True, "smsReady": True}
+
+
+def test_device_binding_requests_a_platform_authenticator(setup):
+    client, _, account = setup
+    start = call(client, "/passkeys/registration-options",
+                 {"password": PASSWORD, "platform": True}, account["token"])
+    options = start.get_json()["publicKey"]["authenticatorSelection"]
+    assert options["authenticatorAttachment"] == "platform"
+    assert options["userVerification"] == "required"
+
+
+def test_bind_phone_and_reset_password_through_the_sms_provider(setup, monkeypatch):
+    client, _, account = setup
+    for key, value in {"ENDPOINT": "https://sms.example.com", "APP_KEY": "test-key",
+                       "APP_SECRET": "test-app-secret", "SENDER": "test-channel",
+                       "TEMPLATE_ID": "test-template"}.items():
+        monkeypatch.setenv("HUAWEI_SMS_" + key, value)
+    sms_ready = Event()
+    delivered = []
+
+    def post(url, *, data, headers, timeout, allow_redirects):
+        assert url == "https://sms.example.com/sms/batchSendSms/v1"
+        assert data["to"] == "+86" + PHONE
+        assert data["templateId"] == "test-template"
+        assert headers["X-WSSE"].startswith('UsernameToken Username="test-key"')
+        assert not allow_redirects
+        delivered.append(json.loads(data["templateParas"])[0])
+        if len(delivered) == 2:
+            sms_ready.set()
+        return type("Accepted", (), {"ok": True, "json": lambda self: {"code": "000000"}})()
+
+    monkeypatch.setattr(web_accounts.requests, "post", post)
+    headers = {"Authorization": "Bearer " + account["token"]}
+    assert client.post("/api/v2/workbench/account/phone-code", headers=headers,
+                       json={"phone": PHONE, "password": PASSWORD}).status_code == 200
+    assert client.post("/api/v2/workbench/account/phone", headers=headers,
+                       json={"phone": PHONE, "code": delivered[0]}).status_code == 200
+    assert call(client, "/phone-recovery/code", {"phone": PHONE}).status_code == 202
+    assert sms_ready.wait(5)
+    recovered = call(client, "/phone-recovery/reset",
+                     {"phone": PHONE, "code": delivered[1], "newPassword": "replacement-password"})
+    assert recovered.status_code == 200
+    assert recovered.get_json()["user"]["userId"] == account["user"]["userId"]
+
+
+def test_skill_turn_preserves_the_button_id_for_history(setup):
+    client, _, account = setup
+    headers = {"Authorization": "Bearer " + account["token"]}
+    path = "/api/v2/workbench/conversations/chat-test-session"
+    turn = {"question": "学情画像", "reply": "打开画像查看掌握度。", "status": "completed",
+            "channel": "skill", "skillId": "profile"}
+    assert client.put(path + "/turns/turn-test", headers=headers, json=turn).status_code == 200
+    saved = client.get(path, headers=headers).get_json()["turns"][0]
+    assert saved["channel"] == "skill"
+    assert saved["skillId"] == "profile"
+
+
 @pytest.mark.parametrize("legacy", [False, True])
 def test_phone_recovery_resets_existing_account_and_revokes_other_sessions(setup, monkeypatch, legacy):
     client, repo, account = setup

@@ -16,6 +16,7 @@ from webauthn import (
 from webauthn.helpers import base64url_to_bytes, bytes_to_base64url
 from webauthn.helpers.exceptions import WebAuthnException
 from webauthn.helpers.structs import (
+    AuthenticatorAttachment,
     AuthenticatorSelectionCriteria,
     PublicKeyCredentialDescriptor,
     ResidentKeyRequirement,
@@ -89,7 +90,7 @@ def purge(repo, user_id):
 
 
 @auth.atomic_auth
-def registration_options(repo, token, password, origin, rp_id):
+def registration_options(repo, token, password, origin, rp_id, *, platform=False):
     user = _session_user(repo, token)
     auth._verify_password(user, password)
     keys = list_keys(repo, user["userId"])
@@ -99,6 +100,7 @@ def registration_options(repo, token, password, origin, rp_id):
         rp_id=rp_id, rp_name="知序方舟", user_id=_user_handle(user["userId"]),
         user_name=user.get("loginName") or user["userId"], user_display_name=user["nickname"],
         authenticator_selection=AuthenticatorSelectionCriteria(
+            authenticator_attachment=AuthenticatorAttachment.PLATFORM if platform else None,
             resident_key=ResidentKeyRequirement.REQUIRED, user_verification=UserVerificationRequirement.REQUIRED,
         ), exclude_credentials=[PublicKeyCredentialDescriptor(id=base64url_to_bytes(key["id"])) for key in keys],
     )

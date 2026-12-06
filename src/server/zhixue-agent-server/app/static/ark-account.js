@@ -8,6 +8,10 @@
   const recoveryHeading = $("authRecoveryHeading");
   const recoveryBack = $("authRecoveryBack");
   const phoneRecovery = $("authPhoneRecovery");
+  const recoveryAvailability = $("authRecoveryAvailability");
+  const recoveryOrigin = $("authRecoveryOrigin");
+  const smsAvailability = $("authSmsAvailability");
+  const smsFields = $("authSmsFields");
   const localGuestDialog = $("authLocalGuestDialog");
   const webAuth = "/api/v2/workbench/auth";
   const signInControls = [$("authSubmit"), $("authSwitch"), recovery, $("authPasskey"), $("authFace"),
@@ -81,10 +85,15 @@
     const parse = registration ? window.PublicKeyCredential?.parseCreationOptionsFromJSON
       : window.PublicKeyCredential?.parseRequestOptionsFromJSON;
     if (!window.isSecureContext || !navigator.credentials || !parse) {
-      throw new Error("此浏览器或网址暂不支持通行密钥，请尝试密码或已绑定手机号。");
+      throw new Error("请在正式 HTTPS 网址使用支持通行密钥的浏览器。");
+    }
+    if (preferDevice && window.PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable &&
+        !await window.PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable()) {
+      throw new Error("本设备尚未启用系统验证。请在系统设置中配置人脸，或使用其他通行密钥。");
     }
     const options = registration ? "registration-options" : "authentication-options";
-    const request = await ark.http(`${webAuth}/passkeys/${options}`, "POST", registration ? { password: passwordValue } : {});
+    const request = await ark.http(`${webAuth}/passkeys/${options}`, "POST",
+      registration ? { password: passwordValue, platform: preferDevice } : {});
     let credential;
     try {
       const publicKey = parse.call(window.PublicKeyCredential, request.publicKey);
@@ -99,6 +108,9 @@
     }
     if (!credential) throw new Error("设备验证已取消，请重试。");
     signal?.throwIfAborted();
+    if (preferDevice && !registration && credential.authenticatorAttachment === "cross-platform") {
+      throw new Error("请选择此设备进行验证，或返回「通行密钥登录」使用其他设备。");
+    }
     return ark.http(`${webAuth}/passkeys/${intent}`, "POST", {
       flowId: request.flowId, credential: credential.toJSON(),
     });
@@ -116,6 +128,28 @@
     if (!signInControls[0].disabled) return showProgress(signInControls, output, message, task);
   }
 
+  async function refreshRecoveryAvailability() {
+    const status = await getJson(`${webAuth}/status`).catch(() => null);
+    if (!recoveryDialog.open) return;
+    recoveryOrigin.hidden = true;
+    smsFields.disabled = smsFields.hidden = !status?.smsReady;
+    smsAvailability.textContent = status?.smsReady ? "请使用此前在个人中心验证绑定的手机号。"
+      : "短信找回暂未开放，请返回选择通行密钥或设备人脸验证。";
+    if (!status) {
+      recoveryAvailability.textContent = "暂时无法检查找回服务，请稍后重试。";
+      return;
+    }
+    if (status.origin && status.origin !== location.origin) {
+      recoveryOrigin.href = new URL("/demo", status.origin).href;
+      recoveryOrigin.hidden = false;
+    }
+    if (!status.passkeyReady && !status.smsReady) {
+      recoveryAvailability.textContent = "请从正式 HTTPS 地址使用账号找回。";
+    } else if (!status.passkeyReady) {
+      recoveryAvailability.textContent = "通行密钥和人脸验证需要使用正式域名。";
+    } else recoveryAvailability.textContent = "";
+  }
+
   function setRecoveryView(view) {
     recoveryView = view;
     for (const [key, entry] of Object.entries(recoveryViews)) entry.element.hidden = key !== view;
@@ -126,8 +160,13 @@
 
   recovery.onclick = () => {
     setRecoveryView("methods");
+    recoveryAvailability.textContent = "";
+    recoveryOrigin.hidden = true;
+    smsFields.disabled = smsFields.hidden = true;
+    smsAvailability.textContent = "正在检查短信服务…";
     recoveryDialog.showModal();
     recoveryHeading.focus();
+    void refreshRecoveryAvailability();
   };
   $("authRecoveryClose").onclick = () => recoveryDialog.close();
   recoveryDialog.addEventListener("close", () => {
@@ -181,7 +220,9 @@
   phoneRecovery.onsubmit = event => {
     event.preventDefault();
     void signIn($("authRecoveryStatus"), "正在重置密码…", async () => {
-      const result = await ark.http(`${webAuth}/phone-recovery/reset`, "POST", Object.fromEntries(new FormData(phoneRecovery)));
+      const { phone, code, newPassword, confirmPassword } = Object.fromEntries(new FormData(phoneRecovery));
+      if (newPassword !== confirmPassword) throw new Error("两次输入的新密码不一致。");
+      const result = await ark.http(`${webAuth}/phone-recovery/reset`, "POST", { phone, code, newPassword });
       finishLogin(result);
       ark.showNotice(result.user.loginName ? "密码已重置。你的账号名为「" + result.user.loginName + "」。"
         : "密码已重置。下次可使用已绑定手机号登录。");
@@ -244,9 +285,11 @@
   }
 
   function managePasskeys(box) {
-    const form = sheet(box, '<p>启用后，可用系统的刷脸、指纹或 PIN 登录。</p>' +
-      label("当前密码", password("password", "current-password")), "绑定通行密钥", async data => {
-      await usePasskey("register", data.password);
+    const form = sheet(box, '<p>想用人脸登录时，请先在系统设置中录入人脸，再绑定此设备。</p>' +
+      label("当前密码", password("password", "current-password")) +
+      '<label><input type="checkbox" name="platform"> 绑定此设备，用系统人脸、指纹或 PIN 验证</label>',
+    "绑定通行密钥", async data => {
+      await usePasskey("register", data.password, { preferDevice: data.platform === "on" });
       form.reset();
       await refreshKeys();
       return "通行密钥已绑定。";

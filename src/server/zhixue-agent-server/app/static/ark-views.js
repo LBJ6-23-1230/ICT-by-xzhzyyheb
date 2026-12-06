@@ -107,8 +107,8 @@
       });
   }
 
-  window.recordConversationTurn = async (session, turnId, question, reply, completed, channel) => {
-    const entry = { sessionId: session, turnId, turn: { question, reply, status: completed ? "completed" : "failed", channel } };
+  window.recordConversationTurn = async (session, turnId, question, reply, completed, channel, skillId) => {
+    const entry = { sessionId: session, turnId, turn: { question, reply, status: completed ? "completed" : "failed", channel, skillId } };
     pendingTurns.set(turnId, entry);
     try {
       await persistTurn(entry);
@@ -162,10 +162,12 @@
       if (ticket !== historyTicket || active !== "history" || working()) return;
       clearConversation();
       sessionId = data.sessionId;
-      setLocalMode(data.turns?.at(-1)?.channel === "local");
+      setLocalMode(data.turns?.findLast(turn => turn.channel !== "skill")?.channel === "local");
       for (const turn of data.turns || []) {
         addMsg("user", turn.question);
-        renderRich(addMsg("agent", ""), turn.reply || "这轮没有生成回复。");
+        const reply = turn.reply || "这轮没有生成回复。";
+        if (turn.channel === "skill") renderSkillReply(reply, skillsById.get(turn.skillId));
+        else renderRich(addMsg("agent", ""), reply);
       }
       showPage("chat");
       $("input").focus();
@@ -556,31 +558,46 @@
 
   const skillGroups = [
     ["添加内容", [
-      ["添加图片", "选择错题图片，开始识别", () => window.Ark.openPhoto(true)],
-      ["添加文件", "将讲义存入知识库", () => window.Ark.chooseLecture()]
+      ["image", "添加图片", "可以上传一张错题图片。识别后，你可以先校对题干，再查看解析。", "打开错题识别", () => window.Ark.openPhoto(true)],
+      ["file", "添加文件", "可以把讲义导入课程知识库，后续按资料检索和出题。", "选择讲义文件", () => window.Ark.chooseLecture()]
     ]],
     ["学习功能", [
-      ["今日学习建议", "根据当前计划和临近截止选出优先事项", () => void openToday(true)],
-      ["错题诊断", "上传题图或录入题干，校对后查看解析", () => window.Ark.openPhoto()],
-      ["学情画像", "按科目查看掌握度、知识点和雷达图", () => showPage("profile")],
-      ["今日任务", "查看今天截止的事项和计划待办", () => void openToday(false)],
-      ["更新学习画像", "修改目标课程、学习目标和空闲时段", () => void editLearningProfile()]
+      ["today-advice", "今日学习建议", "从当前计划和临近截止的事项中，查看今天可以优先做什么。", "查看学习建议", () => void openToday(true)],
+      ["wrong-question", "错题诊断", "准备好题图或题干后，可以查看错因和解题步骤。", "打开错题诊断", () => window.Ark.openPhoto()],
+      ["profile", "学情画像", "按科目查看掌握度、知识点和雷达图，了解哪些内容需要多练。", "查看学情画像", () => showPage("profile")],
+      ["today-tasks", "今日任务", "把今天截止的事项和计划待办放在一起查看。", "查看今日任务", () => void openToday(false)],
+      ["edit-profile", "更新学习画像", "可以调整目标课程、学习目标和空闲时段，供后续规划使用。", "编辑学习画像", () => void editLearningProfile()]
     ]],
     ["练习与规划", [
-      ["找出薄弱知识点", "根据作答和错题整理优先复习的内容", () => openAgent("diagnosis")],
-      ["按可用时间重排计划", "选择课程和时间预算，查看任务变化", () => openAgent("planner")],
-      ["根据课程讲义出题", "从当前课程资料生成有依据的短测", () => window.Ark.coursePractice()],
-      ["课程题库短测", "从课程题库抽题，完成后查看判分和复习建议", () => void window.Ark.localQuiz()],
-      ["继续最近的练习题", "打开已经生成的题目并作答", () => window.Ark.recentPractice()]
+      ["diagnosis", "找出薄弱知识点", "可以根据已有作答和错题证据，找出值得优先复习的知识点。", "进入学情诊断", () => openAgent("diagnosis")],
+      ["planner", "按可用时间重排计划", "选定课程和可用时间后，可以查看哪些任务适合保留、调整或延后。", "进入复习规划", () => openAgent("planner")],
+      ["course-practice", "根据课程讲义出题", "选一门已上传讲义的课程，就可以按资料生成短测。", "准备讲义短测", () => window.Ark.coursePractice()],
+      ["quiz", "课程题库短测", "可以从课程题库抽题。交卷后能查看得分和复习建议。", "打开题库短测", () => void window.Ark.localQuiz()],
+      ["recent-practice", "继续最近的练习题", "可以查看最近生成的练习，继续作答。", "打开最近练习", () => window.Ark.recentPractice()]
     ]]
   ];
-  const skillActions = skillGroups.flatMap(([, skills]) => skills.map(([, , action]) => action));
+  const skillsById = new Map(skillGroups.flatMap(([, skills]) => skills.map(([id, title, reply, label, open]) =>
+    [id, { id, title, reply, label, open }])));
+
+  function renderSkillReply(reply, skill) {
+    const bubble = addMsg("agent", reply);
+    if (!skill) return bubble;
+    const actions = document.createElement("div");
+    actions.className = "skill-reply-actions";
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = skill.label;
+    button.addEventListener("click", () => skill.open());
+    actions.append(button);
+    bubble.append(actions);
+    chat.scrollTop = chat.scrollHeight;
+    return bubble;
+  }
+
   function drawSkills() {
     const search = $("skillSearch").value.trim().toLowerCase();
-    let index = 0;
     $("skillList").innerHTML = skillGroups.map(([label, skills]) => {
-      const matches = skills.map(([name, description]) => {
-        const id = index++;
+      const matches = skills.map(([id, name, description]) => {
         return (name + description).toLowerCase().includes(search) ?
           '<button type="button" data-skill="' + id + '"><strong>' + escapeHtml(name) +
           '</strong><small>' + escapeHtml(description) + '</small></button>' : "";
@@ -604,8 +621,16 @@
   $("skillList").onclick = event => {
     const button = event.target.closest("[data-skill]");
     if (!button) return;
+    const skill = skillsById.get(button.dataset.skill);
+    if (!skill) return;
+    if (working()) {
+      showNotice("请等待当前回复结束，再选择学习技能。");
+      return;
+    }
     toggleSkills(false, true);
-    skillActions[Number(button.dataset.skill)]?.();
+    addMsg("user", skill.title);
+    renderSkillReply(skill.reply, skill);
+    void window.recordConversationTurn(sessionId, makeId(), skill.title, skill.reply, true, "skill", skill.id);
   };
   $("skillPanel").onkeydown = event => {
     if (event.key === "Escape") {

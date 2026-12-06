@@ -217,6 +217,9 @@ button.primary:hover:not(:disabled) { background: #164643; }
 .auth-swap:hover { background: #d3e7df; border-color: #a9c9bf; }
 .auth-recovery-link { justify-self: center; padding: 10px 4px; border: 0; background: transparent; color: #225751; font-size: .83rem; font-weight: 600; }
 .auth-recovery-link:hover { background: transparent; text-decoration: underline; }
+#authRecoveryAvailability:empty { display: none; }
+#authRecoveryOrigin { display: inline-block; margin-bottom: 8px; }
+.auth-sms-fields { display: grid; gap: 12px; border: 0; margin: 0; padding: 0; min-width: 0; }
 .auth-alternatives { display: flex; justify-content: center; flex-wrap: wrap; gap: 0 12px; }
 .local-guest-setup { margin: 12px 0 18px; font-size: .86rem; }
 .local-guest-setup summary { cursor: pointer; }
@@ -265,6 +268,10 @@ button.primary:hover:not(:disabled) { background: #164643; }
 .skill-list button:hover, .skill-list button:focus-visible { background: #eaf4ef; border-color: #c9ded5; }
 .skill-list strong { font-size: .88rem; }
 .skill-list small { color: var(--muted); font-size: .78rem; }
+.skill-reply-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.skill-reply-actions button { color: #225751; background: #edf6f2; border-color: #cadfd5; font-weight: 600; }
+.skill-reply-actions button:hover { background: #deeee7; }
+.skill-reply-actions button:focus-visible { outline: 2px solid #225751; outline-offset: 2px; }
 .profile-targets { display: flex; flex-wrap: wrap; gap: 8px 16px; margin: 0 0 12px; padding: 8px 12px 12px; border: 1px solid var(--line); border-radius: 8px; }
 .profile-targets legend { padding: 0 4px; font-weight: 650; }
 .profile-targets label { display: flex; align-items: center; gap: 6px; }

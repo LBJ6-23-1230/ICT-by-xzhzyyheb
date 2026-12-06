@@ -221,6 +221,9 @@ button.primary:hover:not(:disabled) { background: #164643; }
 #authRecoveryOrigin { display: inline-block; margin-bottom: 8px; }
 .auth-sms-fields { display: grid; gap: 12px; border: 0; margin: 0; padding: 0; min-width: 0; }
 .auth-alternatives { display: flex; justify-content: center; flex-wrap: wrap; gap: 0 12px; }
+.auth-card .auth-huawei { display: grid; gap: 4px; margin: 10px 0 2px; }
+.auth-huawei .page-status { margin: 0; }
+.auth-huawei .auth-recovery-link { justify-self: start; }
 .local-guest-setup { margin: 12px 0 18px; font-size: .86rem; }
 .local-guest-setup summary { cursor: pointer; }
 .local-guest-setup p { margin: 10px 0 5px; }

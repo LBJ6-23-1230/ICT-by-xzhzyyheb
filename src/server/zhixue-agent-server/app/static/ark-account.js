@@ -14,6 +14,7 @@
   const smsFields = $("authSmsFields");
   const localGuestDialog = $("authLocalGuestDialog");
   const webAuth = "/api/v2/workbench/auth";
+  const huaweiAuth = webAuth + "/huawei";
   const signInControls = [$("authSubmit"), $("authSwitch"), recovery, $("authPasskey"), $("authFace"),
     $("authPhone"), $("authFaceVerify"), $("authRecoveryCode"), phoneRecovery.querySelector('button[type="submit"]')];
   const recoveryViews = {
@@ -63,6 +64,10 @@
   $("authSwitch").onclick = () => setMode(!registering);
   $("authLocalGuest").onclick = () => localGuestDialog.showModal();
   $("authLocalGuestClose").onclick = () => localGuestDialog.close();
+  $("authHuaweiForm").onsubmit = event => {
+    if ($("authHuawei").disabled) event.preventDefault();
+    else $("authHuawei").disabled = true;
+  };
   login.onsubmit = async event => {
     event.preventDefault();
     const account = { loginName: $("authAccount").value, password: $("authPassword").value };
@@ -412,6 +417,43 @@
     if (action) accountPage(action);
   };
 
+  async function showHuaweiAvailability() {
+    const status = await getJson(huaweiAuth + "/status").catch(() => null);
+    const button = $("authHuawei");
+    const link = $("authHuaweiOrigin");
+    button.disabled = !status?.ready;
+    link.hidden = !status?.origin || status.origin === location.origin;
+    if (!link.hidden) link.href = new URL("/demo", status.origin).href;
+    if (!$("authHuaweiStatus").textContent && !status?.ready) {
+      $("authHuaweiStatus").textContent = link.hidden ? "华为账号登录暂未开通。" : "请从正式 HTTPS 地址登录。";
+    }
+  }
+
+  async function handleHuaweiReturn() {
+    const current = new URL(location.href);
+    const outcome = current.searchParams.get("huawei");
+    if (!outcome) return false;
+    current.searchParams.delete("huawei");
+    history.replaceState(history.state, "", current.pathname + current.search);
+    const status = $("authHuaweiStatus");
+    if (outcome !== "ready") {
+      status.textContent = outcome === "cancelled" ? "已取消华为账号授权。"
+        : outcome === "unavailable" ? "华为账号登录暂不可用，请稍后重试。" : "华为授权未完成，请重试。";
+      return false;
+    }
+    status.textContent = "正在完成华为账号登录…";
+    try {
+      const response = await fetch(huaweiAuth + "/finish", { method: "POST" });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.message || "华为账号登录失败，请重试。");
+      finishLogin(result);
+      return true;
+    } catch (error) {
+      status.textContent = error.message;
+      return false;
+    }
+  }
+
   async function boot() {
     if (["localhost", "127.0.0.1"].includes(location.hostname) &&
         new URLSearchParams(location.search).get("guest") === "local") {
@@ -432,6 +474,8 @@
       enter(null);
       return;
     }
+    if (await handleHuaweiReturn()) return;
+    void showHuaweiAvailability();
     const note = sessionStorage.getItem("ark.web.login-notice");
     sessionStorage.removeItem("ark.web.login-notice");
     if (!window.workbenchToken()) {

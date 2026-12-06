@@ -236,6 +236,11 @@
       </div>
       <p class="page-status" id="authStatus" role="status"></p>
     </form>
+    <form class="auth-huawei" id="authHuaweiForm" action="/api/v2/workbench/auth/huawei/start" method="post">
+      <button type="submit" id="authHuawei" disabled>使用华为账号登录</button>
+      <a class="auth-recovery-link" id="authHuaweiOrigin" hidden>前往正式登录地址</a>
+      <p class="page-status" id="authHuaweiStatus" role="status"></p>
+    </form>
     <div class="auth-alternatives">
       <button type="button" class="auth-recovery-link" id="authRecovery" aria-haspopup="dialog" aria-controls="authRecoveryDialog">忘记密码？其他方式登录</button>
       <button type="button" class="auth-recovery-link" id="authLocalGuest" aria-haspopup="dialog" aria-controls="authLocalGuestDialog">本地游客体验</button>

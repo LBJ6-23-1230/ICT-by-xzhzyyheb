@@ -76,12 +76,19 @@ def verify_authorization_code(authorization_code: str) -> tuple[str, str]:
     """Return the verified app-scoped OpenID and optional UnionID."""
     client_id = os.getenv("HUAWEI_ACCOUNT_CLIENT_ID", "").strip()
     client_secret = os.getenv("HUAWEI_ACCOUNT_CLIENT_SECRET", "").strip()
+    return exchange_authorization_code(authorization_code, client_id, client_secret)
+
+
+def exchange_authorization_code(authorization_code: str, client_id: str, client_secret: str, *,
+                                redirect_uri: str = "") -> tuple[str, str]:
     if not re.fullmatch(r"[0-9]{1,64}", client_id) or not client_secret:
         raise AuthError("SERVICE_UNAVAILABLE", "后端尚未配置华为账号登录", 503)
 
-    token, _ = _post_form(_TOKEN_URL, {"grant_type": "authorization_code",
-                                      "code": authorization_code,
-                                      "client_id": client_id, "client_secret": client_secret})
+    fields = {"grant_type": "authorization_code", "code": authorization_code,
+              "client_id": client_id, "client_secret": client_secret}
+    if redirect_uri:
+        fields["redirect_uri"] = redirect_uri
+    token, _ = _post_form(_TOKEN_URL, fields)
     if "error" in token or "sub_error" in token:
         raise _exchange_error(token)
     access_token = token.get("access_token")

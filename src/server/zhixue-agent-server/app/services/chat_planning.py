@@ -13,7 +13,7 @@ _PLAN = re.compile(r"复习计划|安排(?:.{0,10})?(?:复习|预习|学习)|(?:
 _GOAL = re.compile(
     r"^(?:(?:我|今天|今晚|现在)(?:想|要|先)?|(?:改(?:为|成)|换成|重点|先|就))?\s*(?:复习|预习)\s*([^，。！？；,!?;\n]{1,80})"
 )
-_BARE_TIME = re.compile(r"(?:我(?:今天|今晚)?(?:只有|有)|大概|差不多|改(?:为|成)|换成|就|用|还有)?")
+_BARE_TIME = re.compile(r"(?:我?(?:今天|今晚)?(?:只有|有)|今天|今晚|大概|差不多|改(?:为|成)|换成|就|用|还有)?")
 _FOLLOW_UP = re.compile(r"(?:那|然后)?(?:呢|怎么排|怎么安排|如何安排|继续安排|继续刚才的计划)")
 _OTHER_TASK = re.compile(r"出(?:\s*[一二两三四五六七八九十0-9]+\s*(?:道|题)|题)|短测|讲解|是什么|的定义|的原理|有几|区别|举例|诊断|评估|解释")
 _DIGITS = dict(zip("零一二三四五六七八九", range(10)), 两=2, 〇=0)
@@ -53,7 +53,7 @@ def planning_turn(message, previous, *, available_minutes=None, course_names=())
         goal = content[goal_match.start(1):duration.start()].rstrip(" ，,约用时")
     if goal in ("计划", "一下", "什么", "怎么安排", "如何安排"):
         goal = ""
-    bare_time = bool(duration and not content[duration.end():].strip(" 。!?") and
+    bare_time = bool(duration and content[duration.end():].strip(" 。!?") in ("", "吧", "左右") and
                      _BARE_TIME.fullmatch(content[:duration.start()].strip()))
     plan_request = bool(_PLAN.search(content))
     if previous and content.strip("。!?") in course_names:
@@ -68,8 +68,11 @@ def planning_turn(message, previous, *, available_minutes=None, course_names=())
         state["goal"] = goal
     if minutes is not None:
         state["minutes"] = minutes
-    if state.get("goal") and state.get("minutes") is not None:
-        return f"请为我制定复习计划。复习目标：{state['goal']}。今天可用{state['minutes']}分钟。", state
+    if state.get("goal"):
+        query = f"请为我制定复习计划。复习目标：{state['goal']}。"
+        if state.get("minutes") is not None:
+            query += f"今天可用{state['minutes']}分钟。"
+        return query, state
     if plan_request and state.get("minutes") is not None:
         return f"请为我制定复习计划。今天可用{state['minutes']}分钟。\n我的要求：{message}", state
     return message, state

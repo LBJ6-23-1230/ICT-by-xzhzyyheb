@@ -136,6 +136,7 @@ def test_planning_combines_focus_and_minutes_in_one_conversation(cloud, messages
                            "sessionId": "chat-shared-plan"}, buffered=True).status_code == 200
     first, continued = fake.calls
     assert continued["conversationId"] == first["conversationId"]
+    assert "复习计划" in first["query"]
     assert continued["inputs"]["availableMinutes"] == 60
     assert ("数据结构" if "数据结构" in messages[1] else "二叉树") in continued["query"]
     assert "复习计划" in continued["query"]

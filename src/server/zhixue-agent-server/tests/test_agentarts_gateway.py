@@ -143,8 +143,13 @@ def test_planning_combines_focus_and_minutes_in_one_conversation(cloud, messages
     assert "60分钟" in continued["query"]
     client.post("/api/v2/agent/chat", json={"message": "复习操作系统", "sessionId": "chat-isolated-plan"}, buffered=True)
     assert "availableMinutes" not in fake.calls[-1]["inputs"]
-    client.post("/api/v2/agent/chat", json={"message": "改成45分钟", "sessionId": "chat-shared-plan"}, buffered=True)
-    assert fake.calls[-1]["inputs"]["availableMinutes"] == 45
+    goal = "数据结构" if "数据结构" in messages[1] else "二叉树"
+    for message, budget in (("改成45分钟", 45), ("那如果今天只剩25分钟呢？", 25), ("刚才的计划改成半小时", 30)):
+        response = client.post("/api/v2/agent/chat", json={"message": message,
+                               "sessionId": "chat-shared-plan"}, buffered=True)
+        assert response.status_code == 200
+        assert fake.calls[-1]["inputs"]["availableMinutes"] == budget
+        assert goal in fake.calls[-1]["query"]
     client.post("/api/v2/agent/chat", json={"message": "给我出两道二叉树的题目", "sessionId": "chat-shared-plan"}, buffered=True)
     assert fake.calls[-1]["query"] == "给我出两道二叉树的题目"
     assert "availableMinutes" not in fake.calls[-1]["inputs"]

@@ -1,11 +1,12 @@
 # zhixue-agent-server
 
-「知学 Mate」的 Python Agent 后端。单进程同时提供**两层**能力：
+知序方舟的 Python 后端承接知学 Mate 的 v1 接口，并提供 Web 工作台和 AgentArts v2 网关。日常使用进入 [公网工作台](https://47.117.30.108/demo)。
 
 | 层 | 端点 | 职责 |
 |---|---|---|
 | 自然语言层 | `POST /api/agent/chat` | LLM 意图识别 + 多模态识图 + 6 路子 Agent |
 | 结构化工作流层 | `/api/v1/**` | Agent 循环 + **确定性**判分/掌握度/优先级/重规划 |
+| AgentArts 和工作台 | `/api/v2/agent/**`、`/api/v2/workbench/**` | 云端分派与 SSE 执行记录、网页学习档案、舟管家与方舟 |
 
 > **设计纪律（本项目最重要的技术主张）**：大模型只负责「理解意图」与
 > 「生成自然语言」，**所有业务计算一律留在确定性代码里**
@@ -56,7 +57,7 @@ python run.py                                       # 默认监听 0.0.0.0:5000
 
 `GET /api/agent/health` 为被动查询：`configured` 只代表已配置 Key，`verified` 代表 5 分钟内主动验证过当前文本模型，未验证时为 null。旧字段 `llm_ready` 保留为 `configured` 的兼容别名。登录后显式 `POST /api/agent/health` 才发起最小模型验证；每进程最多每分钟一次，不代表识图和 Embedding 模型均可用。
 
-多 worker 部署必须用 SQLite。提交的幂等检查、计分、掌握度及派生记录在同一个 `BEGIN IMMEDIATE` 事务中提交，进程异常时回滚；同一键改交其他答案/目标会返回 409。JSON 后端限制单进程，第二个写进程启动失败。切换后端前停止服务、备份原库，使用项目根目录 `tools/migrate_repository.py --verify` 迁移并逐条比对；工具默认拒绝覆盖已有目标，显式 `--overwrite` 会在事务内替换全部目标记录。然后设置 `ZHIXUE_DB=sqlite`；不要直接切换到一个空 SQLite 库。
+公网多进程部署使用 PostgreSQL，工作台和 MCP 连接同一个库。SQLite 可用于本机并发验证，JSON 后端适合单进程开发。同一幂等键改交其他答案或目标会返回 409。迁移步骤见[部署说明](deploy/README.md)和[配置与验证指南](../../../docs/配置与验证指南.md)。
 
 Python 3.12 完整锁定安装可用 `pip install -r requirements-lock-py312.txt`。普通 `requirements.txt` 也会读取相同版本约束。运行态保留工具位于项目根 `tools/retention_repository.py`，默认只预览；先备份并停服核对再显式加 `--apply`，不自动清理真实数据。未解决的错题和活动目标引用的数据始终保留。
 

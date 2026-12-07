@@ -139,7 +139,8 @@ def test_commands_without_write_intent_do_not_change_courses(workspace):
 def test_cloud_proposal_is_grounded_and_has_no_storage_capability(workspace, monkeypatch):
     client, _ = workspace
     _, headers = register(client, "butler-owner")
-    monkeypatch.setattr(agentarts_api, "_cfg", lambda: SimpleNamespace(ready=lambda: True, timeout_seconds=120))
+    monkeypatch.setattr(agentarts_api, "_cfg", lambda: SimpleNamespace(
+        ready=lambda: True, timeout_seconds=120, agent_id="test-agent"))
 
     def run_agent(conversation, query, fields, *, timeout):
         assert fields["sessionRef"] == "course-entry-no-data"
@@ -149,7 +150,8 @@ def test_cloud_proposal_is_grounded_and_has_no_storage_capability(workspace, mon
         assert timeout == 35
         assert "数据结构" in query
         outcome = {"operation": "create_course", "courseName": "数据结构", "dateText": "2027-01-12"}
-        yield {"event": "workflow_end", "run_id": "butler-cloud-1", "data": {"output": outcome}}
+        yield {"event": "workflow_end", "run_id": "butler-cloud-1",
+               "data": {"output": outcome, "workflow_name": "wf-butler"}}
         yield {"event": "end", "data": {}}
 
     cloud = SimpleNamespace(ensure_ready=lambda: None, run_agent=run_agent)
@@ -157,6 +159,10 @@ def test_cloud_proposal_is_grounded_and_has_no_storage_capability(workspace, mon
     result = request(client, headers, message="帮我加数据结构，2027-01-12考试")
     assert result["source"] == "agentarts"
     assert result["platformRunId"] == "butler-cloud-1"
+    assert result["workflowName"] == "wf-butler"
+    replay = client.get("/api/v2/agent/runs/" + result["runId"], headers=headers).get_json()
+    assert replay["status"] == "completed"
+    assert any(event.get("workflowName") == "wf-butler" for event in replay["events"])
     assert result["course"]["examDate"] == "2027-01-12"
 
     result = request(client, headers, message="帮我加数据结构基础，2027-01-19考试")

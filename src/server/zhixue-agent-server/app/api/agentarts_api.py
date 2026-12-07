@@ -213,30 +213,47 @@ def interpret_course_request(instructions: str, input_json: str) -> tuple[str, d
 
     prompt = "舟管家「记录课程或考试日期」意图提取。\n" + instructions + "\n" + input_json
     client = _cli()
-    client.ensure_ready()
     # The published controller requires a String field. This value cannot resolve to an MCP actor.
     fields = _controller_fields("course_entry", "course-entry-no-data", resultText=input_json)
+    conversation = store.new_conversation_id()
+    run = store.start_run(_repository, conversation_id=conversation, user_id=current_user_id(),
+                          chat_session_id=conversation, agent_id=config.agent_id)
+    run_id = run["runId"]
     chunks, answer = [], None
-    platform_id = ""
+    events = []
+    platform_id, workflow = "", ""
     finished = False
-    for raw in client.run_agent(store.new_run_id(), prompt, fields, timeout=min(35, config.timeout_seconds)):
-        platform_id = platform_id or _platform_run_id(raw)
-        event = normalize(raw)
-        kind = event["type"]
-        if kind == "agent_message":
-            chunks.append(event.get("delta") or "")
-        elif kind in ("run_summary", "subagent_finished", "run_finished"):
-            answer = proposal(raw) or proposal(event) or answer
-            finished = finished or kind == "run_finished"
-        elif kind == "run_failed":
-            return "", {}
-        if len(chunks) > 160:
-            return "", {}
-    if not finished:
-        return "", {}
-    answer = answer or proposal("".join(chunks))
-    return (json.dumps(answer, ensure_ascii=False) if answer is not None else "",
-            {"platformRunId": platform_id} if platform_id else {})
+    failure = ""
+    try:
+        client.ensure_ready()
+        for raw in client.run_agent(conversation, prompt, fields, timeout=min(35, config.timeout_seconds)):
+            platform_id = platform_id or _platform_run_id(raw)
+            event = normalize(raw)
+            kind = event["type"]
+            if kind == "agent_message":
+                chunks.append((event.get("delta") or "")[:4000])
+            elif kind in ("run_summary", "subagent_finished", "run_finished"):
+                answer = proposal(raw) or proposal(event) or answer
+                finished = finished or kind == "run_finished"
+            if kind == "run_failed" or len(chunks) > 160:
+                failure = "AgentArts 未完成课程识别"
+                break
+            if kind in ("subagent_started", "subagent_finished"):
+                workflow = str(event.get("workflowName") or workflow)[:80]
+                events.append({"type": kind, "workflowName": workflow})
+    except (AgentArtsError, OSError) as error:
+        failure = "AgentArts 请求未完成（%s）" % type(error).__name__
+    answer = (answer or proposal("".join(chunks))) if finished and not failure else None
+    selected = {key: answer.get(key, "") for key in ("operation", "courseName", "dateText")} if answer else None
+    output = json.dumps(selected, ensure_ascii=False) if selected else ""
+    events.append({"type": "run_finished" if output else "run_failed"})
+    store.append_events(_repository, run_id, events)
+    store.finish_run(_repository, run_id, status="completed" if output else "failed", reply=output,
+                     error="" if output else failure or "未收到完整的结构化提议", platform_run_id=platform_id)
+    trace = {"runId": run_id, "workflowName": workflow}
+    if platform_id:
+        trace["platformRunId"] = platform_id
+    return output, trace
 
 
 # ------------------------------------------------------------------ 主链路

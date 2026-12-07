@@ -192,9 +192,9 @@
     const sourceLabel = labels[result.source];
     source.hidden = !sourceLabel;
     source.textContent = sourceLabel ? "识别来源 · " + sourceLabel : "";
-    if (result.platformRunId) {
-      source.textContent += " · 运行 " + result.platformRunId;
-      source.title = result.platformRunId;
+    if (result.runId) {
+      source.textContent += " · 运行 " + result.runId;
+      source.title = [result.workflowName, result.platformRunId].filter(Boolean).join(" · ") || result.runId;
     } else {
       source.removeAttribute("title");
     }

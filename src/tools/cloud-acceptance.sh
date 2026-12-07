@@ -73,6 +73,13 @@ def verify_butler_write(auth):
         return next((row.get("examDate") for row in call("/api/v2/agent/catalog")["courses"]
                      if row.get("courseName") == course), None)
 
+    def cloud_run(result):
+        require(result.get("source") == "agentarts" and result.get("runId"),
+                "舟管家未返回 AgentArts 执行记录，请核对 course_entry 路由和运行时。")
+        replay = call("/api/v2/agent/runs/" + result["runId"])
+        require(replay.get("status") == "completed", "舟管家的 AgentArts 执行记录未完成。")
+        return result["runId"]
+
     endpoint = "/api/v2/workbench/butler"
     course = "舟管家验收-" + uuid4().hex[:8]
     exam = date.today() + timedelta(days=30)
@@ -80,8 +87,7 @@ def verify_butler_write(auth):
     next_date = (exam + timedelta(days=2)).isoformat()
     message = "帮我加一门%s，%s考试" % (course, first_date)
     first = call(endpoint, {"message": message})
-    require(first.get("source") == "agentarts" and first.get("platformRunId"),
-            "舟管家未返回 AgentArts 云端运行 ID，请核对 course_entry 路由、运行时和响应结构。")
+    first_run = cloud_run(first)
     require(first.get("status") == "saved" and exam_in_catalog() == first_date,
             "舟管家云端提议未保存到当前账号。")
     repeated = call(endpoint, {"message": message})
@@ -90,14 +96,14 @@ def verify_butler_write(auth):
 
     changed = call(endpoint, {"message": "把%s考试改到%s" % (course, next_date)})
     draft = changed.get("draft") or {}
-    require(changed.get("source") == "agentarts" and changed.get("platformRunId") and
-            changed.get("status") == "confirm" and draft.get("previousDate") == first_date and
+    changed_run = cloud_run(changed)
+    require(changed.get("status") == "confirm" and draft.get("previousDate") == first_date and
             draft.get("examDate") == next_date and draft.get("id") and exam_in_catalog() == first_date,
             "改期未返回有效的云端提议，或在确认前修改了原日期。")
     result = call(endpoint, {"draftId": draft["id"], "decision": "confirm"})
     require(result.get("status") == "saved" and exam_in_catalog() == next_date,
             "确认后课程目录没有更新。")
-    print("舟管家云端写入与改期通过:", course, first["platformRunId"], changed["platformRunId"], flush=True)
+    print("舟管家云端写入与改期通过:", course, first_run, changed_run, flush=True)
     read_run, reply = butler_chat(auth, "列出我已录入的课程中「%s」的考试日期，使用 YYYY-MM-DD 格式。" % course)
     require(next_date in reply, "学习管家未读回更新后的考试日期。")
     print("学习管家云端读回通过:", read_run, flush=True)

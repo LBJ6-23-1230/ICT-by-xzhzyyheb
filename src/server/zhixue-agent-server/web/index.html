@@ -800,7 +800,9 @@ function apiFetch(url, options = {}) {
   const headers = new Headers(options.headers);
   const token = window.workbenchToken?.();
   if (token && url.startsWith("/api/")) headers.set("Authorization", "Bearer " + token);
-  if (url.startsWith("/api/v2/workbench/conversations")) headers.set("X-Workbench-Client", window.workbenchClient?.() || "");
+  if (url.startsWith("/api/v2/workbench/conversations") || url === "/api/v2/agent/chat") {
+    headers.set("X-Workbench-Client", window.workbenchClient?.() || "");
+  }
   return fetch(url, { ...options, headers });
 }
 
@@ -935,6 +937,7 @@ async function send({ includeVoice = false } = {}) {
   const startedAt = Date.now();
   const turnId = window.makeWorkbenchId?.() || String(startedAt);
   const activeSession = sessionId;
+  let exercises = [];
   addMsg("user", text);
   agentBuffer = "";
   agentEl = addMsg("agent", "正在提交请求…");
@@ -976,7 +979,7 @@ async function send({ includeVoice = false } = {}) {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       signal: controller.signal,
-      body: JSON.stringify({ message: text, sessionId })
+      body: JSON.stringify({ message: text, sessionId: activeSession })
     });
     if (!resp.ok) {
       const err = await resp.json().catch(() => ({}));
@@ -995,10 +998,10 @@ async function send({ includeVoice = false } = {}) {
       buf = buf.replaceAll("\r\n", "\n");
       const blocks = buf.split("\n\n");
       buf = blocks.pop();
-      for (const block of blocks) handleBlock(block, text, startedAt);
+      for (const block of blocks) exercises = handleBlock(block, text, turnId) || exercises;
     }
     buf += decoder.decode();
-    if (buf.trim()) handleBlock(buf, text, startedAt);
+    if (buf.trim()) exercises = handleBlock(buf, text, turnId) || exercises;
     if (!runEnded && !runFailed) {
       runFailed = true;
       addStep("err", "连接提前结束", "未收到结束事件");
@@ -1015,13 +1018,14 @@ async function send({ includeVoice = false } = {}) {
     clearInterval(window.__waitTimer);
     window.__waitTimer = null;
     const completed = runEnded && !runFailed;
-    await window.recordConversationTurn?.(activeSession, turnId, text, agentBuffer || agentEl.textContent, completed, useLocal ? "local" : "agentarts");
+    await window.recordConversationTurn?.(activeSession, turnId, text, agentBuffer || agentEl.textContent,
+      completed, useLocal ? "local" : "agentarts", { items: exercises });
     sendButton.disabled = false;
     if (!timeline.hasChildNodes()) $("traceCount").textContent = "暂无记录";
   }
 }
 
-function handleBlock(block, query, startedAt) {
+function handleBlock(block, query, turnId) {
   if (runEnded || runFailed) return;
   const data = block.split("\n").filter(line => line.startsWith("data:"))
     .map(line => line.slice(5).trim()).join("\n");
@@ -1108,7 +1112,10 @@ function handleBlock(block, query, startedAt) {
     }
     attachEvidence(agentEl, query);
     loadProfile();
-    attachQuiz(agentEl, startedAt);
+    if (obj.exercises?.length) {
+      renderQuiz(agentEl, obj.exercises, { turnId });
+      return obj.exercises;
+    }
   }
 }
 
@@ -1310,26 +1317,7 @@ async function attachEvidence(bubble, query) {
   bubble.appendChild(fold);
 }
 
-// 出题后渲染成可点的练习卡：点选项=作答，提交后网关直连 MCP 判分。
-// 这样页面天然知道每道题的 exerciseId，不需要"第一题对应哪道"的映射。
-async function attachQuiz(bubble, startedAt) {
-  if (!bubble || bubble.dataset.quiz === "1") return;   // 同一气泡只挂一次，避免重复卡片
-  let data;
-  try {
-    data = await (await apiFetch("/api/v2/agent/exercises?limit=6")).json();
-  } catch (e) { return; }
-
-  // 只看**本次提问之后**生成的题：否则上一轮的题会被反复渲染出来
-  const since = startedAt;
-  const items = (data.exercises || []).filter((ex) => {
-    const t = Date.parse(ex.createdAt || "");
-    return isNaN(t) ? false : t >= since;
-  }).slice(0, 3);
-  if (items.length) renderQuiz(bubble, items);
-}
-
-function renderQuiz(bubble, items) {
-  bubble.dataset.quiz = "1";
+function renderQuiz(bubble, items, { turnId, result: savedResult } = {}) {
   const card = document.createElement("div");
   card.className = "quiz";
   const picks = {};
@@ -1365,61 +1353,56 @@ function renderQuiz(bubble, items) {
   bar.appendChild(submit);
   card.appendChild(bar);
 
+  function showGrade(result) {
+    card.dataset.done = "1";
+    const box = document.createElement("div");
+    box.className = "result";
+    const lines = ["<b>得分</b> " + Math.round(result.score) + " 分 <span class='tag'>🧮 工具计算</span>"];
+    (result.perQuestion || []).forEach((row, i) => {
+      lines.push("<div class='pt'>" + (row.correct ? "✅" : "❌") +
+        " 第 " + (i + 1) + " 题：你选 " + escapeHtml(row.answer || "—") +
+        (row.correct ? "" : "，正确答案 <b>" + escapeHtml(row.correctAnswer) + "</b>") + "</div>");
+      card.querySelectorAll('[data-q="' + CSS.escape(row.exerciseId) + '"]').forEach(el => {
+        const option = el.textContent.trim().charAt(0).toUpperCase();
+        if (option === row.answer) el.classList.add("sel");
+        if (option === row.correctAnswer) el.classList.add("ok");
+        else if (option === row.answer) el.classList.add("bad");
+      });
+    });
+    box.innerHTML = lines.join("<br>");
+    card.querySelectorAll(".opt").forEach(el => { el.disabled = true; el.style.cursor = "default"; });
+    submit.textContent = "已交卷";
+    submit.disabled = true;
+    card.appendChild(box);
+    return box;
+  }
+
   submit.onclick = async () => {
     if (card.dataset.done === "1" || card.dataset.submitting === "1" || Object.keys(picks).length !== items.length) return;
     card.dataset.submitting = "1";
     submit.disabled = true;
     submit.textContent = "判分中…";
-    const answers = Object.entries(picks).map(([exerciseId, answer]) => ({ exerciseId, answer }));
+    const answers = items.map(({ exerciseId }) => ({ exerciseId, answer: picks[exerciseId] }));
     try {
       const resp = await apiFetch("/api/v2/agent/grade", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ answers })
+        body: JSON.stringify({ answers, ...(turnId ? { submissionId: "quiz-" + turnId } : {}) })
       });
       const result = await resp.json();
-      const box = document.createElement("div");
-      box.className = "result";
-      if (result.errorCode) {
-        box.innerHTML = "<b>提交失败</b> " + escapeHtml(result.message || result.errorCode);
-        submit.disabled = false;
-        submit.textContent = "重新提交";
-      } else {
-        // 卡片只留"分数 + 对错"，讲解正文作为一条回答单独出现（见下方 addMsg）
-        const lines = [];
-        lines.push("<b>得分</b> " + Math.round(result.score) + " 分 <span class='tag'>🧮 工具计算</span>");
-        (result.perQuestion || []).forEach((row, i) => {
-          lines.push("<div class='pt'>" + (row.correct ? "✅" : "❌") +
-            " 第 " + (i + 1) + " 题：你选 " + escapeHtml(row.answer || "—") +
-            (row.correct ? "" : "，正确答案 <b>" + escapeHtml(row.correctAnswer) + "</b>") + "</div>");
-          // 答题卡上把正确项标绿、选错的标红
-          card.querySelectorAll('[data-q="' + CSS.escape(row.exerciseId) + '"]').forEach((el) => {
-            if (el.textContent.trim().charAt(0).toUpperCase() === row.correctAnswer) el.classList.add("ok");
-            else if (el.classList.contains("sel")) el.classList.add("bad");
-          });
-        });
-        box.innerHTML = lines.join("<br>");
-        // 解析、掌握度、计划、平台评估 → 作为一条独立回答进入对话流
-        if (result.reply) {
-          const reply = document.createElement("div");
-          reply.className = "msg agent";
-          renderRich(reply, result.reply);
-          chat.appendChild(reply);
-          chat.scrollTop = chat.scrollHeight;
-        }
-        // 交卷成功：锁死整张卡，防止反复提交反复出结果
-        card.dataset.done = "1";
-        card.querySelectorAll(".opt").forEach((el) => { el.disabled = true; el.style.cursor = "default"; });
-        submit.textContent = "已交卷";
-        submit.disabled = true;
-        window.Ark.renderPlanReview(box, result.review);
-        window.Ark.showRewards(result.rewards);
-        loadProfile();
-        void loadPlan(result.replan?.planDiff);
+      if (!resp.ok || result.errorCode) {
+        throw new Error(result.message || "未完成判分");
       }
-      card.appendChild(box);
+      const box = showGrade(result);
+      if (result.reply && chat.contains(bubble)) renderRich(addMsg("agent", ""), result.reply);
+      window.Ark.renderPlanReview(box, result.review);
+      window.Ark.showRewards(result.rewards);
+      loadProfile();
+      void loadPlan(result.replan?.planDiff);
     } catch (e) {
+      if (card.dataset.done === "1") return;
       submit.textContent = "提交失败，重试";
+      $("tip").textContent = e.message || "提交失败，请重试。";
       submit.disabled = false;
     } finally {
       delete card.dataset.submitting;
@@ -1427,6 +1410,14 @@ function renderQuiz(bubble, items) {
   };
 
   bubble.appendChild(card);
+  if (savedResult) {
+    const box = showGrade(savedResult);
+    if (savedResult.reply) {
+      const explanation = document.createElement("div");
+      renderRich(explanation, savedResult.reply);
+      box.appendChild(explanation);
+    }
+  }
 }
 
 // ------------------------------------------------------------------ 课程 / 知识点管理

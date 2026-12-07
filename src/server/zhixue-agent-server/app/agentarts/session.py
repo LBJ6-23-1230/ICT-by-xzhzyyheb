@@ -96,10 +96,13 @@ def resolve_session(repository, conversation_id: str) -> dict | None:
 def resolve_by_session_ref(repository, session_ref: str) -> dict | None:
     if not session_ref:
         return None
-    for item in repository.list(SESSIONS):
-        if isinstance(item, dict) and item.get("sessionRef") == session_ref:
-            return item
-    return None
+    if hasattr(repository, "query"):
+        current = repository.query(RUNS, {"sessionRef": session_ref, "status": "running"}, limit=1)
+        if current:
+            return current[0]
+        return next(iter(repository.query(SESSIONS, {"sessionRef": session_ref}, limit=1)), None)
+    return next((row for row in repository.list(SESSIONS)
+                 if isinstance(row, dict) and row.get("sessionRef") == session_ref), None)
 
 
 def touch_session(repository, conversation_id: str) -> None:
@@ -111,7 +114,7 @@ def touch_session(repository, conversation_id: str) -> None:
 
 # ------------------------------------------------------------------ 运行
 def start_run(repository, *, conversation_id: str, user_id: str,
-              chat_session_id: str, agent_id: str) -> dict:
+              chat_session_id: str, agent_id: str, chat_context: dict | None = None) -> dict:
     run_id = new_run_id()
     record = {
         "runId": run_id,
@@ -127,6 +130,8 @@ def start_run(repository, *, conversation_id: str, user_id: str,
         "tools": [],
         "error": "",
     }
+    if chat_context is not None:
+        record.update(chat_context, sessionRef=new_session_ref())
     repository.save(RUNS, run_id, record)
     return record
 
@@ -150,7 +155,8 @@ def append_events(repository, run_id: str, events: list[dict]) -> dict | None:
 
 
 def finish_run(repository, run_id: str, *, status: str, reply: str = "",
-               tools: list[str] | None = None, error: str = "", platform_run_id: str = "") -> dict | None:
+               tools: list[str] | None = None, error: str = "", platform_run_id: str = "",
+               exercise_ids: list[str] | None = None) -> dict | None:
     record = repository.get(RUNS, run_id)
     if not isinstance(record, dict):
         return None
@@ -163,6 +169,8 @@ def finish_run(repository, run_id: str, *, status: str, reply: str = "",
         error=error[:500],
         platformRunId=platform_run_id[:200],
     )
+    if exercise_ids is not None:
+        updated["exerciseIds"] = exercise_ids
     repository.save(RUNS, run_id, updated)
     return updated
 

@@ -124,6 +124,104 @@ def test_chat_passes_session_ref_into_agent_inputs(cloud):
     assert all(ch.isalnum() or ch in "-_" for ch in conversation_id)
 
 
+@pytest.mark.parametrize("messages", [
+    ("我只有60分钟，怎么安排复习", "复习数据结构"),
+    ("复习二叉树", "60分钟"),
+])
+def test_planning_combines_focus_and_minutes_in_one_conversation(cloud, messages):
+    client = cloud.test_client()
+    fake = cloud.config["TEST_FAKE_CLIENT"]
+    for message in messages:
+        assert client.post("/api/v2/agent/chat", json={"message": message,
+                           "sessionId": "chat-shared-plan"}, buffered=True).status_code == 200
+    first, continued = fake.calls
+    assert continued["conversationId"] == first["conversationId"]
+    assert continued["inputs"]["availableMinutes"] == 60
+    assert ("数据结构" if "数据结构" in messages[1] else "二叉树") in continued["query"]
+    assert "复习计划" in continued["query"]
+    assert "60分钟" in continued["query"]
+    client.post("/api/v2/agent/chat", json={"message": "复习操作系统", "sessionId": "chat-isolated-plan"}, buffered=True)
+    assert "availableMinutes" not in fake.calls[-1]["inputs"]
+    client.post("/api/v2/agent/chat", json={"message": "改成45分钟", "sessionId": "chat-shared-plan"}, buffered=True)
+    assert fake.calls[-1]["inputs"]["availableMinutes"] == 45
+    client.post("/api/v2/agent/chat", json={"message": "给我出两道二叉树的题目", "sessionId": "chat-shared-plan"}, buffered=True)
+    assert fake.calls[-1]["query"] == "给我出两道二叉树的题目"
+    assert "availableMinutes" not in fake.calls[-1]["inputs"]
+
+
+def test_cloud_quiz_history_keeps_only_current_run_questions_and_saved_grade(cloud, monkeypatch):
+    repo = cloud.extensions["repository"]
+    fake = cloud.config["TEST_FAKE_CLIENT"]
+    client = cloud.test_client()
+
+    def signup(name):
+        result = client.post("/api/v1/auth/register", json={"loginName": name, "nickname": name,
+                           "password": "Testpass123!"}).get_json()
+        return result["user"]["userId"], {"Authorization": "Bearer " + result["token"]}
+
+    owner, headers = signup("quiz-history-a")
+    _, other_headers = signup("quiz-history-b")
+    active = "chat-history-quiz"
+    turn_id = "turn-one-quiz"
+    turns_url = "/api/v2/workbench/conversations/" + active
+
+    def generate(conversation_id, query, inputs):
+        actor = store.resolve_by_session_ref(repo, inputs["sessionRef"])
+        assert actor["userId"] == owner
+        for eid, run_id in (("mcp-generated-one", actor["runId"]), ("unrelated-quiz", "another-run")):
+            repo.save("exercises", eid, {"exerciseId": eid, "userId": owner, "runId": run_id,
+                      "stem": "哪里是二叉树的根节点？", "options": ["A. 节点甲", "B. 节点乙"],
+                      "answerKey": "A", "createdAt": datetime.now(timezone.utc).isoformat()})
+        yield {"event": "message", "content": "下面是来自讲义的题目。"}
+        yield {"event": "done"}
+
+    monkeypatch.setattr(fake, "run_agent", generate)
+    message = "给我出一道二叉树的题目"
+    result = client.post("/api/v2/agent/chat", headers=headers, json={"message": message,
+                         "sessionId": active}, buffered=True)
+    answer = parse_sse(result.get_data(as_text=True))[-1]
+    assert [item["exerciseId"] for item in answer["exercises"]] == ["mcp-generated-one"]
+    assert "answerKey" not in answer["exercises"][0]
+    saved = client.put(turns_url + "/turns/" + turn_id, headers=headers, json={
+        "question": message, "reply": answer["output"], "status": "completed",
+        "exerciseIds": ["mcp-generated-one"],
+    })
+    assert saved.status_code == 200
+    restored = client.get(turns_url, headers=headers).get_json()["turns"][0]
+    assert restored["exercises"] == answer["exercises"]
+    assert "quizResult" not in restored
+    assert client.get(turns_url, headers=other_headers).status_code == 404
+    monkeypatch.setattr(api_module, "_review_committed_event", lambda *args: {"ok": False})
+    grade = client.post("/api/v2/agent/grade", headers=headers, json={"submissionId": "quiz-" + turn_id,
+                       "answers": [{"exerciseId": "mcp-generated-one", "answer": "B"}]})
+    assert grade.status_code == 200
+    restored = client.get(turns_url, headers=headers).get_json()["turns"][0]
+    assert restored["quizResult"]["score"] == 0
+    assert restored["quizResult"]["perQuestion"][0]["answer"] == "B"
+
+
+def test_old_quiz_history_matches_the_original_run(cloud):
+    client = cloud.test_client()
+    repo = cloud.extensions["repository"]
+    signed_up = client.post("/api/v1/auth/register", json={"loginName": "old-quiz", "nickname": "旧题卡",
+                            "password": "Testpass123!"}).get_json()
+    headers = {"Authorization": "Bearer " + signed_up["token"]}
+    owner = signed_up["user"]["userId"]
+    session_id = "chat-old-quiz"
+    reply = "下面是讲义里的练习题。"
+    repo.save(store.RUNS, "run-old-quiz", dict(runId="run-old-quiz", userId=owner, chatSessionId=session_id,
+              status="completed", startedAt="2026-12-07T08:00:00+00:00", finishedAt="2026-12-07T08:00:20+00:00",
+              reply=reply, events=[dict(type="subagent_started", workflowName="wf-exercise")]))
+    repo.save("workbench_turns", "old-turn", dict(turnId="turn-old-quiz", owner="account:" + owner,
+              sessionId=session_id, question="出一道二叉树的题", reply=reply, status="completed",
+              channel="agentarts", createdAt="2026-12-07T08:00:21+00:00"))
+    for eid, stamp in (("inside", "2026-12-07T08:00:19+00:00"), ("outside", "2026-12-07T08:00:22+00:00")):
+        repo.save("exercises", eid, dict(exerciseId=eid, userId=owner, stem="先访问哪个节点？",
+                  options=["A. 根", "B. 左孩子"], answerKey="A", sources=[{"fileName": "树.pdf"}], createdAt=stamp))
+    turns = client.get("/api/v2/workbench/conversations/" + session_id, headers=headers).get_json()["turns"]
+    assert [ex["exerciseId"] for ex in turns[0]["exercises"]] == ["inside"]
+
+
 @pytest.mark.parametrize(
     ("platform_events", "incomplete", "reply"),
     [

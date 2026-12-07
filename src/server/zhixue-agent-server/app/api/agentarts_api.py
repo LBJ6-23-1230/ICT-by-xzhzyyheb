@@ -189,6 +189,35 @@ def _controller_fields(trigger: str, session_ref: str, **inputs) -> dict:
     }
 
 
+def _planning_request(repo, user_id, chat_session_id, message, available_minutes):
+    from app.api.workbench import conversation_owner
+    from app.services.chat_planning import planning_turn
+    from app.services.ict_context import study_courses
+    from app.services.workbench_history import turns_for
+
+    runs = repo.query(store.RUNS, {"userId": user_id, "chatSessionId": chat_session_id,
+                                 "status": "completed"})
+    known_runs = [row for row in runs if "planningContext" in row]
+    course_names = tuple(row["courseName"] for row in
+                         study_courses(repo, user_id, repo.get("profiles", user_id) or {}))
+    if known_runs:
+        previous = max(known_runs, key=lambda row: row["finishedAt"])["planningContext"]
+    else:
+        previous = {}
+        for turn in turns_for(repo, conversation_owner(), chat_session_id)[-12:]:
+            if turn["status"] == "completed" and turn.get("channel", "agentarts") != "skill":
+                _, previous = planning_turn(turn["question"], previous, course_names=course_names)
+
+    if isinstance(available_minutes, str) and available_minutes.isdecimal():
+        available_minutes = int(available_minutes)
+    query, state = planning_turn(message, previous, available_minutes=available_minutes, course_names=course_names)
+    minutes = state.get("minutes", available_minutes)
+    minutes = minutes if type(minutes) is int and 0 <= minutes <= 1440 else None
+    course = next((name for name in sorted(course_names, key=len, reverse=True)
+                   if name and name in state.get("goal", "")), "")
+    return query, state, minutes, course
+
+
 def interpret_course_request(instructions: str, input_json: str) -> tuple[str, dict]:
     """Request a structured proposal without giving the model a data-access session."""
     config = _cfg()
@@ -292,20 +321,19 @@ def agent_chat():
         return _error(502, "AGENTARTS_UNAVAILABLE", str(error),
                       details={"status": error.status, "hint": error.hint}, fallback=False)
 
+    query, planning, minutes, inferred_course = _planning_request(
+        _repository, user_id, chat_session_id, message, data.get("availableMinutes"))
     run = store.start_run(_repository, conversation_id=session["conversationId"], user_id=user_id,
-                          chat_session_id=chat_session_id, agent_id=config.agent_id)
+                          chat_session_id=chat_session_id, agent_id=config.agent_id,
+                          chat_context={"planningContext": planning})
     run_id = run["runId"]
 
     # 控制器开始节点带一组可选字段；字段太少时它不落默认分支，而是反问
     # "请您提供相关的信息"（2026-11-21 实测）。所以这里显式发全、给默认值。
-    fields = _controller_fields("student_question", session["sessionRef"], courseName=course_name)
-    # 只有调用方明确给了分钟数才带：给 0 会让规划分支以为"没说时间"从而追问。
-    if data.get("availableMinutes") not in (None, ""):
-        try:
-            fields["availableMinutes"] = int(data["availableMinutes"])
-        except (TypeError, ValueError):
-            pass
-    stream = client.run_agent(session["conversationId"], message, fields)
+    fields = _controller_fields("student_question", run["sessionRef"], courseName=course_name or inferred_course)
+    if minutes is not None:
+        fields["availableMinutes"] = minutes
+    stream = client.run_agent(session["conversationId"], query, fields)
 
     def generate():
         index = 0
@@ -417,6 +445,12 @@ def agent_chat():
         tail = {"type": "run_finished", "incomplete": terminal is None}
         if failure is None and reply:
             tail["output"] = reply
+        questions = []
+        if failure is None and terminal is not None:
+            from app.services.workbench_history import exercises_for_run
+            questions = exercises_for_run(_repository, user_id, run_id)
+            if questions:
+                tail["exercises"] = questions
         collected.append(tail)
         store.append_events(_repository, run_id, collected)
         if failure is not None or terminal is None:
@@ -426,7 +460,8 @@ def agent_chat():
                              platform_run_id=platform_id)
         else:
             store.finish_run(_repository, run_id, status="completed",
-                             reply=reply, tools=tools, platform_run_id=platform_id)
+                             reply=reply, tools=tools, platform_run_id=platform_id,
+                             exercise_ids=[question["exerciseId"] for question in questions])
         store.touch_session(_repository, session["conversationId"])
         yield _sse(tail, index)
 
@@ -888,6 +923,7 @@ def course_short_quiz():
 @agentarts_api.get("/api/v2/agent/exercises")
 def recent_exercises():
     """最近生成的题目（不含答案键），给页面渲染成可点的练习卡。"""
+    from app.services.workbench_history import public_exercise
     user_id = current_user_id() or resolve_user_id(None)
     try:
         limit = max(1, min(int(request.args.get("limit") or 6), 20))
@@ -898,17 +934,7 @@ def recent_exercises():
             if isinstance(row, dict) and row.get("userId") == user_id]
     rows.sort(key=lambda row: str(row.get("createdAt") or ""), reverse=True)
 
-    items = [{
-        "exerciseId": row.get("exerciseId"),
-        "stem": row.get("stem"),
-        "options": row.get("options") or [],
-        "difficulty": row.get("difficulty"),
-        "knowledgePointId": row.get("knowledgePointId"),
-        "knowledgePointName": row.get("knowledgePointName"),
-        "source": row.get("source"),
-        "createdAt": row.get("createdAt"),
-        "sources": row.get("sources") or [],
-    } for row in rows[:limit]]
+    items = [public_exercise(row) for row in rows[:limit]]
     return jsonify({"exercises": items, "total": len(rows)})
 
 

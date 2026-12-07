@@ -272,6 +272,17 @@
     $("input").focus();
   }
 
+  function addPractice(session, question, reply, items) {
+    const turnId = window.makeWorkbenchId();
+    const recording = window.recordConversationTurn(session, turnId, question, reply, true, "quiz", { items });
+    if (session !== sessionId) return recording;
+    addMsg("user", question);
+    const bubble = addMsg("agent", reply);
+    renderQuiz(bubble, items, { turnId });
+    bubble.querySelector(".opt")?.focus();
+    return recording;
+  }
+
   async function localQuiz() {
     const courseName = courseSelect.value || catalogState.course;
     if (!courseName) {
@@ -280,6 +291,7 @@
     }
     if (localQuiz.pending) return;
     localQuiz.pending = true;
+    const activeSession = sessionId;
     try {
       const data = await getJson("/api/v2/agent/short-quiz", {
         method: "POST", headers: { "Content-Type": "application/json" },
@@ -289,7 +301,8 @@
         $("tip").textContent = data.message;
         return;
       }
-      renderQuiz(addMsg("agent", data.sourceLabel || "课程题库短测"), data.exercises);
+      await addPractice(activeSession, "「" + courseName + "」课程题库短测",
+        data.sourceLabel || "课程题库短测", data.exercises);
     } catch (error) {
       $("tip").textContent = error.message;
     } finally {
@@ -300,6 +313,7 @@
   async function openRecentPractice() {
     if (openRecentPractice.pending) return;
     openRecentPractice.pending = true;
+    const activeSession = sessionId;
     try {
       const data = await getJson("/api/v2/agent/exercises?limit=3");
       const items = (data.exercises || []).filter(item => item.exerciseId && item.options?.length);
@@ -307,9 +321,7 @@
         $("tip").textContent = "暂无已生成的题目，可先从课程短测出题。";
         return;
       }
-      const bubble = addMsg("agent", "最近生成的练习");
-      renderQuiz(bubble, items);
-      bubble.querySelector(".opt")?.focus();
+      await addPractice(activeSession, "继续最近的练习题", "最近生成的练习", items);
     } catch {
       $("tip").textContent = "最近练习读取失败，请重试。";
     } finally {

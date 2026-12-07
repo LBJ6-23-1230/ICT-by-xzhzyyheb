@@ -14,9 +14,9 @@ from flask import Blueprint, current_app, jsonify, request
 
 from app.api.identity import current_user_id, resolve_user_id
 from app.services import ark_rewards, catalog, study_butler, study_import
+from app.services.workbench_history import TURNS, exercise_ids, practice_cards, turns_for
 
 workbench_api = Blueprint("workbench", __name__, url_prefix="/api/v2/workbench")
-TURNS = "workbench_turns"
 PUBLIC_ID = re.compile(r"[a-zA-Z0-9_-]{8,128}")
 GUEST_ID = re.compile(r"[a-f0-9]{32}")
 PRIORITIES = {"高", "中", "低"}
@@ -105,15 +105,18 @@ def conversation(session_id):
     owner = conversation_owner()
     if not owner or not PUBLIC_ID.fullmatch(session_id):
         return problem("会话不存在", 404)
-    rows = repository().query(TURNS, {"owner": owner, "sessionId": session_id})
+    repo = repository()
+    rows = turns_for(repo, owner, session_id)
     if not rows:
         return problem("会话不存在", 404)
+    cards = practice_cards(repo, resolve_user_id(None), rows)
     turns = []
-    for row in sorted(rows, key=lambda row: (row["createdAt"], row["turnId"])):
+    for row in rows:
         turn = {key: row[key] for key in ("turnId", "question", "reply", "status", "createdAt")}
         turn["channel"] = row.get("channel", "agentarts")
         if "skillId" in row:
             turn["skillId"] = row["skillId"]
+        turn.update(cards.get(row["turnId"], {}))
         turns.append(turn)
     return private_json(sessionId=session_id, turns=turns)
 
@@ -134,16 +137,18 @@ def save_turn(session_id, turn_id):
         if not isinstance(skill_id, str) or not re.fullmatch(r"[a-z][a-z-]{0,31}", skill_id):
             return problem("无效的技能")
         skill["skillId"] = skill_id
-    elif channel != "local":
+    elif channel not in ("local", "quiz"):
         channel = "agentarts"
     key = hashlib.sha256(f"{owner}\0{session_id}\0{turn_id}".encode()).hexdigest()
     repo = repository()
     with repo.transaction():
         if repo.get(TURNS, key) is None:
+            ids = exercise_ids(repo, resolve_user_id(None), data["exerciseIds"]) if "exerciseIds" in data else None
             repo.save(TURNS, key, {
                 "owner": owner, "sessionId": session_id, "turnId": turn_id, "question": question,
                 "reply": trimmed(data.get("reply"), 12000), "status": data["status"],
                 "channel": channel, **skill,
+                **({"exerciseIds": ids} if ids is not None else {}),
                 "createdAt": datetime.now(timezone.utc).isoformat(),
             })
     return private_json(ok=True)

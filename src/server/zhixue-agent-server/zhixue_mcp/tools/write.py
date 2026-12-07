@@ -550,6 +550,9 @@ def create_grounded_exercise(arguments: dict, ctx) -> dict:
             "createdAt": _now(),
         }
         if record["answerKey"]:
+            if actor.get("runId"):
+                record["runId"] = actor["runId"]
+                record["runOrder"] = len(public)
             ctx.repository.save("exercises", exercise_id, record)
 
         public.append({key: record.get(key) for key in

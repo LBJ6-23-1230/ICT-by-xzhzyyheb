@@ -110,8 +110,12 @@
       });
   }
 
-  window.recordConversationTurn = async (session, turnId, question, reply, completed, channel, skillId) => {
-    const entry = { sessionId: session, turnId, turn: { question, reply, status: completed ? "completed" : "failed", channel, skillId } };
+  window.recordConversationTurn = async (session, turnId, question, reply, completed, channel,
+                                          { skillId, items = [] } = {}) => {
+    const entry = { sessionId: session, turnId, turn: {
+      question, reply, status: completed ? "completed" : "failed", channel, skillId,
+      exerciseIds: items.map(item => item.exerciseId)
+    } };
     pendingTurns.set(turnId, entry);
     try {
       await persistTurn(entry);
@@ -165,12 +169,18 @@
       if (ticket !== historyTicket || active !== "history" || working()) return;
       clearConversation();
       sessionId = data.sessionId;
-      setLocalMode(data.turns?.findLast(turn => turn.channel !== "skill")?.channel === "local");
+      setLocalMode(data.turns?.findLast(turn => ["local", "agentarts"].includes(turn.channel))?.channel === "local");
       for (const turn of data.turns || []) {
         addMsg("user", turn.question);
         const reply = turn.reply || "这轮没有生成回复。";
         if (turn.channel === "skill") renderSkillReply(reply, skillsById.get(turn.skillId));
-        else renderRich(addMsg("agent", ""), reply);
+        else {
+          const bubble = addMsg("agent", "");
+          renderRich(bubble, reply);
+          if (turn.exercises?.length) {
+            renderQuiz(bubble, turn.exercises, { turnId: turn.turnId, result: turn.quizResult });
+          }
+        }
       }
       showPage("chat");
       $("input").focus();
@@ -633,7 +643,7 @@
     toggleSkills(false, true);
     addMsg("user", skill.title);
     renderSkillReply(skill.reply, skill);
-    void window.recordConversationTurn(sessionId, makeId(), skill.title, skill.reply, true, "skill", skill.id);
+    void window.recordConversationTurn(sessionId, makeId(), skill.title, skill.reply, true, "skill", { skillId: skill.id });
   };
   $("skillPanel").onkeydown = event => {
     if (event.key === "Escape") {

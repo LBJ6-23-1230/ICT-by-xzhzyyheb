@@ -74,10 +74,13 @@ def verify_butler_write(auth):
                      if row.get("courseName") == course), None)
 
     def cloud_run(result):
-        require(result.get("source") == "agentarts" and result.get("runId"),
-                "舟管家未返回 AgentArts 执行记录，请核对 course_entry 路由和运行时。")
+        require(result.get("source") == "agentarts" and result.get("runId") and
+                result.get("workflowName") == "wf-course-entry",
+                "舟管家未命中 wf-course-entry，请核对控制器路由和运行版本。")
         replay = call("/api/v2/agent/runs/" + result["runId"])
-        require(replay.get("status") == "completed", "舟管家的 AgentArts 执行记录未完成。")
+        require(replay.get("status") == "completed" and any(
+            event.get("workflowName") == "wf-course-entry" for event in replay.get("events", [])),
+            "执行记录缺少已完成的 wf-course-entry。")
         return result["runId"]
 
     endpoint = "/api/v2/workbench/butler"

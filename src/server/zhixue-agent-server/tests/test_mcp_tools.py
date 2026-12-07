@@ -96,6 +96,20 @@ def test_learning_context_reads_profile_and_plan(repo):
     assert result["data"]["plan"]["version"] == 1
 
 
+def test_mcp_distinguishes_previous_assessments_from_unattempted_points(repo):
+    profile = repo.get("profiles", "u-unit")
+    profile["mastery"][0].update(assessed=False, masteryScore=0)
+    profile["mastery"].append({"knowledgePointId": "graph", "masteryScore": 0, "assessed": False})
+    profile["history"] = [{"knowledgePointId": "tree", "source": "assessment", "questionCount": 2}]
+    repo.save("profiles", "u-unit", profile)
+
+    evidence = call(repo, "get_learning_evidence", sessionRef=SESSION_REF)["data"]
+    assert [(row["knowledgePointId"], row["attempts"]) for row in evidence["weakPoints"]] == [("tree", 1)]
+    assert [row["knowledgePointId"] for row in evidence["untestedPoints"]] == ["graph"]
+    context = call(repo, "get_learning_context", sessionRef=SESSION_REF)["data"]
+    assert [row["knowledgePointId"] for row in context["weakPoints"]] == ["tree"]
+
+
 def test_grading_uses_server_side_answer_keys(repo):
     result = call(repo, "grade_exercise", sessionRef=SESSION_REF,
                   answers=[{"exerciseId": "ex-1", "answer": "B"}],

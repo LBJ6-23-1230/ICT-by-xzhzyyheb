@@ -66,6 +66,18 @@ def mastery_scores(profile: Mapping[str, Any]) -> dict[str, int | float]:
 		for row in profile.get("mastery", []) if row.get("knowledgePointId")}
 
 
+def assessment_attempts(profile: Mapping[str, Any]) -> dict[str, int]:
+	"""Recover assessment rounds from history for profiles written before the flags."""
+	attempts: dict[str, int] = {}
+	for record in profile.get("history") or []:
+		if isinstance(record, dict) and record.get("source") == "assessment":
+			point = record.get("knowledgePointId")
+			count = record.get("questionCount")
+			if isinstance(point, str) and point and type(count) is int and count > 0:
+				attempts[point] = attempts.get(point, 0) + 1
+	return attempts
+
+
 def update_mastery(old_score: int | float, assessment_score: float) -> int | float:
 	"""Apply the transparent demo rule used by the assessment boundary."""
 	if not 0 <= old_score <= 100:
@@ -128,6 +140,12 @@ def persist_mastery(repository: Any, user_id: str, assessment: AssessmentResult,
 	previous_rows = {**details_by_point, **{row["knowledgePointId"]: row for row in profile.get("mastery", [])}}
 	profile_dict["mastery"] = [{**previous_rows.get(row["knowledgePointId"], {}), **row}
 		for row in profile_dict["mastery"]]
+	prior_attempts = assessment_attempts(profile)
+	for row in profile_dict["mastery"]:
+		point = row["knowledgePointId"]
+		if point in new_scores:
+			row.update(assessed=True, source="assessment",
+				attempts=max(row.get("attempts") or 0, prior_attempts.get(point, 0)) + 1)
 	profile_dict["history"] = profile.get("history", []) + [
 		{**MasteryHistory(previous_scores.get(point, 0), new_scores[point],
 			[evidence_id], "assessment", timestamp).to_dict(), "knowledgePointId": point,

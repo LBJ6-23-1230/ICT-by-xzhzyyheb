@@ -22,6 +22,18 @@ def _recent_plan(repository, user_id: str):
     return max(plans, key=lambda item: int(item.get("version") or 0))
 
 
+def _mastery_rows(profile):
+    history = modules().assessment.assessment_attempts(profile)
+    rows = []
+    for row in profile.get("mastery") or []:
+        if not isinstance(row, dict):
+            continue
+        rounds = history.get(row.get("knowledgePointId"), 0)
+        rows.append(dict(row, attempts=max(row.get("attempts") or 0, rounds),
+                         assessed=bool(row.get("assessed") or rounds)))
+    return rows
+
+
 def get_learning_context(arguments: dict, ctx) -> dict:
     actor, error = require_actor(ctx.repository, arguments)
     if error:
@@ -30,8 +42,9 @@ def get_learning_context(arguments: dict, ctx) -> dict:
 
     profile = ctx.repository.get("profiles", user_id) or {}
     plan = _recent_plan(ctx.repository, user_id)
-    mastery = [row for row in (profile.get("mastery") or []) if isinstance(row, dict)]
-    weakest = sorted(mastery, key=lambda row: float(row.get("masteryScore") or 0))[:5]
+    mastery = _mastery_rows(profile)
+    weakest = sorted((row for row in mastery if row["assessed"]),
+                     key=lambda row: float(row.get("masteryScore") or 0))[:5]
     tasks = (plan or {}).get("tasks") or []
 
     # 课程表与 DDL：排计划必须先知道"什么时候有课、什么时候交作业"。
@@ -59,6 +72,11 @@ def get_learning_context(arguments: dict, ctx) -> dict:
              "masteryScore": row.get("masteryScore")}
             for row in weakest
         ],
+        "untestedPoints": [
+            {"knowledgePointId": row.get("knowledgePointId"),
+             "knowledgePointName": row.get("knowledgePointName") or row.get("knowledgePointId")}
+            for row in mastery if not row["assessed"]
+        ][:8],
         "plan": None if plan is None else {
             "planId": plan.get("planId"),
             "version": plan.get("version"),
@@ -134,7 +152,7 @@ def get_learning_evidence(arguments: dict, ctx) -> dict:
     point = str(arguments.get("knowledgePointId") or "").strip()
 
     profile = ctx.repository.get("profiles", user_id) or {}
-    mastery = [row for row in (profile.get("mastery") or []) if isinstance(row, dict)]
+    mastery = _mastery_rows(profile)
     if point:
         mastery = [row for row in mastery if row.get("knowledgePointId") == point]
 

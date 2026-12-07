@@ -58,6 +58,10 @@ def test_blank_account_can_grade_and_accept_review(tmp_path, monkeypatch, profil
     assert evidence["mastery"][0]["assessed"]
     retry = client.post("/api/v2/agent/grade", headers=headers, json=answers).get_json()
     assert retry["review"]["reviewId"] == result["review"]["reviewId"]
+    saved_point = next(item for item in repo.get("profiles", owner)["mastery"]
+                       if item["knowledgePointId"] == point_id)
+    assert saved_point["assessed"] is True
+    assert saved_point["attempts"] == 1
 
     review = result["review"]
     accept = client.post(f'/api/v2/agent/plan-review/{review["reviewId"]}/accept',

@@ -13,7 +13,7 @@ from zoneinfo import ZoneInfo
 from flask import Blueprint, current_app, jsonify, request
 
 from app.api.identity import current_user_id, resolve_user_id
-from app.services import ark_rewards, catalog, study_import
+from app.services import ark_rewards, catalog, study_butler, study_import
 
 workbench_api = Blueprint("workbench", __name__, url_prefix="/api/v2/workbench")
 TURNS = "workbench_turns"
@@ -55,6 +55,31 @@ def private_json(**payload):
     response = jsonify(payload)
     response.headers["Cache-Control"] = "no-store"
     return response
+
+
+@workbench_api.post("/butler")
+def course_butler():
+    owner = current_user_id()
+    if not owner:
+        return problem("请先登录再使用舟管家。", 401)
+    data = body()
+    try:
+        if "draftId" in data:
+            draft_id = data["draftId"]
+            if not isinstance(draft_id, str) or not PUBLIC_ID.fullmatch(draft_id):
+                return problem("操作编号无效。")
+            result = study_butler.complete(repository(), owner, draft_id, data)
+        else:
+            message = data.get("message")
+            if not isinstance(message, str) or not 0 < len(message.strip()) <= study_butler.MAX_MESSAGE:
+                return problem("请填写一句学习指令，最多 400 字。")
+            from app.api.agentarts_api import interpret_course_request
+            result = study_butler.submit(repository(), owner, message.strip(), interpret_course_request)
+    except study_butler.DraftConflict as error:
+        return problem(str(error), 409)
+    except ValueError as error:
+        return problem(str(error))
+    return private_json(**result)
 
 
 @workbench_api.get("/conversations")

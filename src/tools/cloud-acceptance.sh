@@ -2,11 +2,13 @@
 # 用服务器上的独立验收账号检查网关、AgentArts 和 MCP。
 # ICT_VERIFY_ACCOUNT 默认为 ict-verify，通过 ICT_VERIFY_PASSWORD 提供密码。
 # MCP_API_KEY 可从同机 zhixue-mcp 服务的有效环境读取。
+# ICT_VERIFY_BUTLER=1 会在独立验收账号中新增一门唯一测试课程。
 set -eu
 
 exec python3 - <<'PY'
 import json
 import os
+from datetime import date, timedelta
 from pathlib import Path
 import ssl
 import subprocess
@@ -49,6 +51,58 @@ def require(condition, message):
         sys.exit(message)
 
 
+def butler_chat(auth, message):
+    with request(gateway + "/api/v2/agent/chat", {
+        "message": message, "sessionId": "accept-" + uuid4().hex,
+    }, auth, timeout=120) as response:
+        events = [json.loads(line[6:]) for line in response if line.startswith(b"data: ")]
+    run_id = next((event["runId"] for event in events if event.get("runId")), "")
+    workflows = {event.get("workflowName") for event in events if event.get("workflowName")}
+    reply = "".join(event.get("delta") or "" for event in events if event.get("type") == "agent_message")
+    finished = any(event.get("type") == "run_finished" and not event.get("incomplete") for event in events)
+    require(run_id and "wf-butler" in workflows and reply.strip() and finished, "未收到完整学习管家云端回复。")
+    return run_id, reply
+
+
+def verify_butler_write(auth):
+    def call(path, data=None):
+        with request(gateway + path, data, auth, timeout=90) as response:
+            return json.load(response)
+
+    def exam_in_catalog():
+        return next((row.get("examDate") for row in call("/api/v2/agent/catalog")["courses"]
+                     if row.get("courseName") == course), None)
+
+    endpoint = "/api/v2/workbench/butler"
+    course = "舟管家验收-" + uuid4().hex[:8]
+    exam = date.today() + timedelta(days=30)
+    first_date = exam.isoformat()
+    next_date = (exam + timedelta(days=2)).isoformat()
+    message = "帮我加一门%s，%s考试" % (course, first_date)
+    first = call(endpoint, {"message": message})
+    require(first.get("source") == "agentarts" and first.get("platformRunId"),
+            "舟管家未返回 AgentArts 云端运行 ID，请核对 course_entry 路由、运行时和响应结构。")
+    require(first.get("status") == "saved" and exam_in_catalog() == first_date,
+            "舟管家云端提议未保存到当前账号。")
+    repeated = call(endpoint, {"message": message})
+    require(repeated.get("status") == "unchanged" and not repeated.get("rewards"),
+            "重复提交改变了课程或方舟币。")
+
+    changed = call(endpoint, {"message": "把%s考试改到%s" % (course, next_date)})
+    draft = changed.get("draft") or {}
+    require(changed.get("source") == "agentarts" and changed.get("platformRunId") and
+            changed.get("status") == "confirm" and draft.get("previousDate") == first_date and
+            draft.get("examDate") == next_date and draft.get("id") and exam_in_catalog() == first_date,
+            "改期未返回有效的云端提议，或在确认前修改了原日期。")
+    result = call(endpoint, {"draftId": draft["id"], "decision": "confirm"})
+    require(result.get("status") == "saved" and exam_in_catalog() == next_date,
+            "确认后课程目录没有更新。")
+    print("舟管家云端写入与改期通过:", course, first["platformRunId"], changed["platformRunId"], flush=True)
+    read_run, reply = butler_chat(auth, "列出我已录入的课程中「%s」的考试日期，使用 YYYY-MM-DD 格式。" % course)
+    require(next_date in reply, "学习管家未读回更新后的考试日期。")
+    print("学习管家云端读回通过:", read_run, flush=True)
+
+
 def main():
     mcp_key = os.getenv("MCP_API_KEY") or service_setting("zhixue-mcp", "MCP_API_KEY")
     require(mcp_key, "找不到 MCP_API_KEY。请在服务器上运行或从受保护的环境提供。")
@@ -68,16 +122,7 @@ def main():
     require(runtime.get("mode") == "cloud" and runtime.get("ready"), "AgentArts 云端运行时未就绪。")
     print("AgentArts 运行时就绪", flush=True)
 
-    with request(gateway + "/api/v2/agent/chat", {
-        "message": "列出我已有的课程", "sessionId": "accept-" + uuid4().hex,
-    }, auth, timeout=120) as response:
-        events = [json.loads(line[6:]) for line in response if line.startswith(b"data: ")]
-    run_id = next((event["runId"] for event in events if event.get("runId")), "")
-    workflows = {event.get("workflowName") for event in events if event.get("workflowName")}
-    replies = [event for event in events
-               if event.get("type") == "agent_message" and (event.get("delta") or "").strip()]
-    finished = any(event.get("type") == "run_finished" and not event.get("incomplete") for event in events)
-    require(run_id and "wf-butler" in workflows and replies and finished, "未收到完整学习管家云端回复。")
+    run_id, _ = butler_chat(auth, "列出我已有的课程")
     print("AgentArts 工作流通过: wf-butler", run_id, flush=True)
 
     # 现有演示实例只在本机直连时接受其自签名证书。传入公网 URL 时校验证书。
@@ -98,6 +143,9 @@ def main():
     result = json.loads(context_result["content"][0]["text"])
     require(result.get("ok"), "MCP 上下文读取失败。")
     print("MCP 上下文读取通过", flush=True)
+
+    if os.getenv("ICT_VERIFY_BUTLER") == "1":
+        verify_butler_write(auth)
 
     try:
         with request(runtime_url):

@@ -47,6 +47,7 @@
     const panel = areas.find(area => area.dataset.screen === page);
     if (!panel) return;
     active = page;
+    if (page !== "chat") window.ArkVoice?.stop();
     showNotice("");
     areas.forEach(area => { area.hidden = area !== panel; });
     const selected = source && nav.contains(source) ? source :
@@ -72,6 +73,7 @@
   }
 
   function clearConversation() {
+    window.ArkVoice?.reset();
     chat.replaceChildren();
     timeline.replaceChildren();
     $("traceCount").textContent = "暂无记录";

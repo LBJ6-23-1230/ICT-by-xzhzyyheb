@@ -181,6 +181,64 @@ def _platform_run_id(raw):
                (data.get("run_id") or data.get("runId") if isinstance(data, dict) else "") or "")[:200]
 
 
+def _controller_fields(trigger: str, session_ref: str, **inputs) -> dict:
+    return {
+        "sessionRef": session_ref, "trigger": trigger, "courseName": "", "submissionId": "",
+        "resultText": "", "perKnowledgeResults": "[]", "review": "{}", "deadlineChanges": "[]",
+        "score": 0, "planVersion": 0, **inputs,
+    }
+
+
+def interpret_course_request(instructions: str, input_json: str) -> tuple[str, dict]:
+    """Request a structured proposal without giving the model a data-access session."""
+    config = _cfg()
+    if not config.ready():
+        return "", {}
+    from app.agent.chat_llm import extract_json
+
+    def proposal(value, depth=4):
+        if depth <= 0:
+            return None
+        if isinstance(value, str):
+            value = extract_json(value[:4000])
+        if not isinstance(value, dict):
+            return None
+        if "operation" in value:
+            return value
+        for name in ("output", "outputs", "result", "text", "data", "content", "answer"):
+            found = proposal(value.get(name), depth - 1)
+            if found:
+                return found
+        return None
+
+    prompt = "舟管家「记录课程或考试日期」意图提取。\n" + instructions + "\n" + input_json
+    client = _cli()
+    client.ensure_ready()
+    # The published controller requires a String field. This value cannot resolve to an MCP actor.
+    fields = _controller_fields("course_entry", "course-entry-no-data", resultText=input_json)
+    chunks, answer = [], None
+    platform_id = ""
+    finished = False
+    for raw in client.run_agent(store.new_run_id(), prompt, fields, timeout=min(35, config.timeout_seconds)):
+        platform_id = platform_id or _platform_run_id(raw)
+        event = normalize(raw)
+        kind = event["type"]
+        if kind == "agent_message":
+            chunks.append(event.get("delta") or "")
+        elif kind in ("run_summary", "subagent_finished", "run_finished"):
+            answer = proposal(raw) or proposal(event) or answer
+            finished = finished or kind == "run_finished"
+        elif kind == "run_failed":
+            return "", {}
+        if len(chunks) > 160:
+            return "", {}
+    if not finished:
+        return "", {}
+    answer = answer or proposal("".join(chunks))
+    return (json.dumps(answer, ensure_ascii=False) if answer is not None else "",
+            {"platformRunId": platform_id} if platform_id else {})
+
+
 # ------------------------------------------------------------------ 主链路
 @agentarts_api.post("/api/v2/agent/chat")
 def agent_chat():
@@ -223,18 +281,7 @@ def agent_chat():
 
     # 控制器开始节点带一组可选字段；字段太少时它不落默认分支，而是反问
     # "请您提供相关的信息"（2026-11-21 实测）。所以这里显式发全、给默认值。
-    fields = {
-        "sessionRef": session["sessionRef"],
-        "trigger": "student_question",
-        "courseName": course_name or "",
-        "submissionId": "",
-        "resultText": "",
-        "perKnowledgeResults": "[]",
-        "review": "{}",
-        "deadlineChanges": "[]",
-        "score": 0,
-        "planVersion": 0,
-    }
+    fields = _controller_fields("student_question", session["sessionRef"], courseName=course_name)
     # 只有调用方明确给了分钟数才带：给 0 会让规划分支以为"没说时间"从而追问。
     if data.get("availableMinutes") not in (None, ""):
         try:

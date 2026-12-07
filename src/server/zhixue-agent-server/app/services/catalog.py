@@ -47,11 +47,22 @@ def save_course(repository, user_id: str, name: str, exam_date: str = "",
             if isinstance(row, dict) and (row.get("course") or "") == old_name:
                 repository.save("knowledge_points", str(row.get("kpId")),
                                 dict(row, course=name))
-    repository.save("courses", _course_key(user_id, name), {
-        "userId": user_id, "courseName": name,
-        "examDate": str(exam_date or "").strip()[:20], "updatedAt": _now(),
-    })
+    update_course_exam(repository, user_id, name, str(exam_date or "").strip()[:20])
     return {"courseName": name, "examDate": exam_date}
+
+
+def update_course_exam(repository, user_id: str, name: str, exam_date: str) -> None:
+    """Keep the course record, its metadata and any existing planning override in sync."""
+    key = _course_key(user_id, name)
+    row = repository.get("courses", key) or {}
+    if isinstance(row.get("data"), dict):
+        row["data"] = dict(row["data"], courseName=name, examDate=exam_date)
+    repository.save("courses", key, dict(row, userId=user_id, courseName=name,
+                                        examDate=exam_date, updatedAt=_now()))
+    profile = repository.get("profiles", user_id) or {}
+    if name in (profile.get("courseExams") or {}):
+        from app.services import ict_context
+        ict_context.save_context(repository, user_id, {"courseName": name, "examDate": exam_date})
 
 
 def delete_course(repository, user_id: str, name: str) -> bool:

@@ -216,6 +216,8 @@
 </style>
 <link rel="stylesheet" href="/static/ark-desktop.css" />
 <link rel="stylesheet" href="/static/ark-vessel.css" />
+<link rel="stylesheet" href="/static/ark-butler.css" />
+<link rel="stylesheet" href="/static/ark-voice.css" />
 </head>
 <body>
 <section id="authGate" class="auth-gate" aria-labelledby="authHeading">
@@ -404,6 +406,14 @@
         </div>
         <div id="chat" role="log" aria-label="学习对话"></div>
         <form class="composer" id="messageForm">
+          <section id="voiceReview" class="voice-review" aria-labelledby="voiceReviewTitle" hidden>
+            <div class="voice-review-heading">
+              <label id="voiceReviewTitle" for="voiceTranscript">识别文字</label>
+              <button id="voiceDiscard" type="button">丢弃</button>
+            </div>
+            <textarea id="voiceTranscript" rows="2" maxlength="4000" aria-describedby="voiceReviewHint"></textarea>
+            <p id="voiceReviewHint">可以直接修改。点击「发送」时会和输入框里的文字一起发送。</p>
+          </section>
           <label class="sr-only" for="input">学习问题</label>
           <textarea id="input" rows="2" maxlength="4000" placeholder="例如，这周考试，我该先复习哪一章？"></textarea>
           <div class="compose-actions">
@@ -419,9 +429,20 @@
               <button type="button" id="localChatMode" aria-pressed="false" title="切换回答来源">回答来源 · AgentArts</button>
             </div>
             <div class="compose-send">
+              <button id="voiceToggle" class="voice-toggle" type="button" aria-label="开始录音" aria-pressed="false"
+                aria-controls="voiceReview" aria-describedby="voiceStatus" title="开始录音">
+                <svg class="voice-mic" width="19" height="19" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                  <rect x="9" y="3" width="6" height="11" rx="3" stroke="currentColor" stroke-width="1.7" />
+                  <path d="M6 11v1a6 6 0 0 0 12 0v-1m-6 7v3m-3 0h6" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" />
+                </svg>
+                <svg class="voice-stop" width="19" height="19" viewBox="0 0 24 24" aria-hidden="true">
+                  <rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor" />
+                </svg>
+              </button>
               <button class="primary" id="btnSend" type="submit">发送 <span aria-hidden="true">↑</span></button>
             </div>
           </div>
+          <p id="voiceStatus" class="voice-status" role="status"></p>
           <div class="tip" id="tip" role="status"></div>
         </form>
       </div>
@@ -647,6 +668,51 @@
       </div>
     </section>
   </main>
+  <div id="studyButler" class="butler-float">
+    <button id="butlerToggle" class="butler-toggle" type="button" aria-label="舟管家"
+      title="舟管家（可拖动）" aria-controls="butlerPanel" aria-expanded="false" aria-haspopup="dialog">
+      <svg width="28" height="28" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+        <circle cx="16" cy="6" r="1.65" fill="#e9bd7a" />
+        <path d="M16 8v4M12.4 12h7.2l1.8 8h-10.8l1.8-8Z" stroke="#fff4db" stroke-width="1.65" stroke-linejoin="round" />
+        <path d="M11.7 16h8.6" stroke="#e9bd7a" stroke-width="1.65" />
+        <path d="M5 23c2.1 0 2.1-1.6 4.4-1.6 2.2 0 2.2 1.6 4.4 1.6s2.2-1.6 4.4-1.6 2.2 1.6 4.4 1.6 2.3-1.6 4.4-1.6M10 26.7c2.1 0 2.1 1.2 4.1 1.2 2.1 0 2.1-1.2 4.2-1.2 2 0 2 1.2 4.1 1.2"
+          stroke="#a5d1c7" stroke-width="1.55" stroke-linecap="round" />
+      </svg>
+    </button>
+    <section class="butler-panel" id="butlerPanel" role="dialog" aria-labelledby="butlerTitle" hidden>
+      <header class="butler-header">
+        <div><h2 id="butlerTitle">舟管家</h2><p>一句话录入课程和考试日期</p></div>
+        <button id="butlerClose" class="butler-close" type="button" aria-label="关闭舟管家">×</button>
+      </header>
+      <div class="butler-body">
+        <form id="butlerAsk">
+          <div class="butler-examples" aria-label="录入示例">
+            <button type="button" data-butler-example="course">新建课程</button>
+            <button type="button" data-butler-example="exam">记录考试日期</button>
+          </div>
+          <label class="field-label" for="butlerMessage">
+            告诉舟管家你想做什么
+            <textarea id="butlerMessage" maxlength="400" rows="3" required
+              placeholder="例如：帮我加一门数据结构"></textarea>
+          </label>
+          <div class="butler-send-row"><button id="butlerSend" class="primary" type="submit">发送</button></div>
+        </form>
+        <div id="butlerResult" class="butler-result" hidden>
+          <p id="butlerStatus" role="status" aria-live="polite"></p>
+          <dl id="butlerFacts" class="butler-facts" hidden></dl>
+          <p id="butlerSource" class="butler-source" hidden></p>
+          <button id="butlerViewCourse" class="butler-view" type="button" hidden>查看课程</button>
+        </div>
+        <form id="butlerDraftForm" class="butler-draft" hidden>
+          <div id="butlerDraftField"></div>
+          <div class="butler-draft-actions">
+            <button id="butlerCancel" type="button">取消</button>
+            <button id="butlerContinue" class="primary" type="submit">继续</button>
+          </div>
+        </form>
+      </div>
+    </section>
+  </div>
 </div>
 
 
@@ -845,16 +911,26 @@ async function refreshRuntime() {
   } catch (e) { $("badge").textContent = "网关不可用"; $("badge").className = "badge local"; }
 }
 
-async function send() {
+async function send({ includeVoice = false } = {}) {
   const sendButton = $("btnSend");
-  const text = $("input").value.trim();
+  if (includeVoice && window.ArkVoice?.isRecording()) {
+    $("voiceStatus").textContent = "请先停止录音，再检查文字并发送。";
+    return;
+  }
+  const voice = includeVoice ? window.ArkVoice?.draft() : "";
+  const text = [$("input").value.trim(), voice].filter(Boolean).join("\n");
   const useLocal = $("localChatMode").getAttribute("aria-pressed") === "true";
   if (!text || sendButton.disabled) return;
+  if (text.length > $("input").maxLength) {
+    $("tip").textContent = "合计最多 4000 字，请缩短输入或识别文字。";
+    return;
+  }
   sendButton.disabled = true;
   runFailed = false;
   runEnded = false;
   localReply = false;
   $("input").value = "";
+  if (includeVoice) window.ArkVoice?.clearDraft();
   const startedAt = Date.now();
   const turnId = window.makeWorkbenchId?.() || String(startedAt);
   const activeSession = sessionId;
@@ -1572,7 +1648,7 @@ $("modal").addEventListener("click", (e) => { if (e.target.id === "modal") close
 
 $("messageForm").onsubmit = event => {
   event.preventDefault();
-  send();
+  send({ includeVoice: true });
 };
 $("fileInput").onchange = upload;
 </script>
@@ -1585,6 +1661,8 @@ $("fileInput").onchange = upload;
 <script src="/static/ark-sea.js"></script>
 <script src="/static/ark-customization.js"></script>
 <script src="/static/ark-ranking.js"></script>
+<script src="/static/ark-butler.js"></script>
+<script src="/static/ark-voice.js"></script>
 <script src="/static/ark-account.js"></script>
 </body>
 </html>

@@ -44,7 +44,7 @@
   function finish(capture, error = "") {
     if (active !== capture) return;
     detach(capture);
-    const addition = (capture.final || capture.interim).trim();
+    const addition = (capture.final + capture.interim).trim();
     if (addition) {
       const combined = [draftInput.value.trim(), addition].filter(Boolean).join("\n");
       draftInput.value = combined.slice(0, limit);

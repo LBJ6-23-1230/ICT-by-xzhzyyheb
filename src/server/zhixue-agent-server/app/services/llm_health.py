@@ -38,7 +38,7 @@ def verify():
     verified, reason = False, "probe_failed"
     try:
         response = llm_runtime.request("health_probe", {"model": config[1], "messages": [
-            {"role": "user", "content": "Reply OK"}], "max_tokens": 4, "temperature": 0,
+            {"role": "user", "content": "Reply with only OK. Do not explain."}], "max_tokens": 64, "temperature": 0,
             **chat_llm._thinking_kwargs()}, budget=5)
         verified = bool(response.choices and response.choices[0].message.content)
         reason = "ok" if verified else "empty_response"

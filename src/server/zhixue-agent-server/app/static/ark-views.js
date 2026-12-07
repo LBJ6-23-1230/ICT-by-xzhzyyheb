@@ -97,6 +97,7 @@
     ++historyTicket;
     sessionId = "chat-" + makeId();
     clearConversation();
+    setLocalMode(false);
     showPage("chat", source);
     $("input").focus();
   }

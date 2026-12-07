@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 用服务器上的独立验收账号检查网关、AgentArts 和 MCP。
 # ICT_VERIFY_ACCOUNT 默认为 ict-verify，通过 ICT_VERIFY_PASSWORD 提供密码。
-# MCP_API_KEY 可从同机 zhixue-mcp 服务的有效环境读取。
+# MCP_API_KEY 可从同机 zhixue-mcp 服务的有效环境读取，其他部署可用 MCP_URL 指定入口。
 # ICT_VERIFY_BUTLER=1 会在独立验收账号中新增一门唯一测试课程。
 set -eu
 
@@ -18,7 +18,7 @@ from urllib.request import Request, urlopen
 from uuid import uuid4
 
 gateway = os.getenv("GW", "http://127.0.0.1:5002").rstrip("/")
-mcp_url = os.getenv("MCP_URL", "https://127.0.0.1:443/mcp")
+mcp_url = os.getenv("MCP_URL", "http://127.0.0.1:9443/mcp")
 account = os.getenv("ICT_VERIFY_ACCOUNT", "ict-verify")
 password = os.getenv("ICT_VERIFY_PASSWORD")
 if not password:
@@ -112,7 +112,7 @@ def verify_butler_write(auth):
 def main():
     mcp_key = os.getenv("MCP_API_KEY") or service_setting("zhixue-mcp", "MCP_API_KEY")
     require(mcp_key, "找不到 MCP_API_KEY。请在服务器上运行或从受保护的环境提供。")
-    database = service_setting("zhixue-gateway", "ZHIXUE_DB")
+    database = service_setting("zhixue-v3", "ZHIXUE_DB") if gateway == "http://127.0.0.1:5002" else ""
     if database:
         print("数据库类型:", database.split(":", 1)[0], flush=True)
     with request(gateway + "/ready") as response:

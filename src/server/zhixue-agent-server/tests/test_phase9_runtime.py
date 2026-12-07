@@ -161,6 +161,22 @@ def test_health_is_passive_cached_throttled_and_config_scoped(tmp_path, monkeypa
     assert client.get("/api/agent/health").get_json()["verified"] is None
 
 
+def test_health_probe_leaves_output_budget_for_a_reasoning_model(monkeypatch):
+    monkeypatch.setenv("DASHSCOPE_API_KEY", "test")
+    monkeypatch.setattr(llm_health, "_state", {})
+    monkeypatch.setattr(llm_health, "_last_probe", 0)
+    monkeypatch.setattr(llm_health, "_inflight", False)
+
+    def request(kind, payload, **kwargs):
+        assert kind == "health_probe"
+        # The live model spent its first tokens on reasoning before emitting OK.
+        return response("OK" if payload["max_tokens"] > 16 else None)
+
+    monkeypatch.setattr(runtime, "request", request)
+    result, status = llm_health.verify()
+    assert status == 200 and result["verified"] is True
+
+
 def test_generated_cache_owner_usage_expiry_and_exclusions(tmp_path, monkeypatch):
     client = create_app(tmp_path / "cache.json").test_client()
     exercise_cache.clear()

@@ -4,6 +4,7 @@
   const library = $("courseLibrary");
   const courseProfile = $("profileCourse");
   let uploadCourse = "";
+  let editionTicket = 0;
   let bases = [];
   let libraryTicket = 0;
   let profileTicket = 0;
@@ -187,7 +188,6 @@
 
   window.lectureCourse = () => uploadCourse || coursePicker.value || $("activeCourse").value;
   function chooseLecture() {
-    ark.selectNavigationAction($("btnUpload"));
     const available = ark.courses();
     const selected = coursePicker.value || $("activeCourse").value;
     if (selected || available.length === 1) {
@@ -210,7 +210,36 @@
     };
   }
   ark.chooseLecture = chooseLecture;
-  $("btnUpload").onclick = $("libraryUpload").onclick = chooseLecture;
+  $("libraryUpload").onclick = () => ark.showPage("lecture");
+  const lecturePicker = $("lecturePageCourse");
+  const lecturePick = $("lecturePagePick");
+  ark.syncLectureOptions = items => {
+    const selected = lecturePicker.value || coursePicker.value || catalogState.course;
+    selectedOptions(lecturePicker, items.map(row => row.courseName), "选择已录入的课程", selected);
+    lecturePick.disabled = !lecturePicker.value || $("btnUpload").disabled;
+    const status = $("lecturePageStatus");
+    const empty = "先添加一门课程，再把讲义存入这门课的知识库。";
+    if (!items.length) status.textContent = empty;
+    else if (status.textContent === empty) status.textContent = "";
+  };
+  ark.loadLecturePage = async () => {
+    const ticket = ++editionTicket;
+    lecturePick.disabled = true;
+    try {
+      const context = await getJson("/api/v2/agent/catalog");
+      if (ticket !== editionTicket) return;
+      ark.syncLectureOptions(context.courses);
+    } catch (error) {
+      if (ticket === editionTicket) $("lecturePageStatus").textContent = error.message;
+    }
+  };
+  lecturePicker.onchange = () => { lecturePick.disabled = !lecturePicker.value || $("btnUpload").disabled; };
+  lecturePick.onclick = () => {
+    uploadCourse = lecturePicker.value;
+    if (uploadCourse) $("fileInput").click();
+  };
+  $("lectureManageCourses").onclick = openOnboard;
+  ark.showLectureDocument = showDocument;
 
   function percent(point) {
     return point?.assessed && point.masteryScore != null && Number.isFinite(Number(point.masteryScore)) ?
@@ -256,7 +285,9 @@
       const name = point.knowledgePointName || point.knowledgePointId;
       return '<li><span>' + escapeHtml(name) + '</span>' + (score == null ? '<span></span>' :
         '<progress aria-label="' + escapeHtml(name) + '掌握度" value="' + score + '" max="100"></progress>') +
-        '<small>' + (score == null ? "待评估" : score + "%") + '</small></li>';
+        '<small>' + (score == null ? "待评估" : score + "%") + '</small>' +
+        (courseProfile.value === "未归类" ? '' : '<button type="button" data-practice-course="' +
+          escapeHtml(courseProfile.value) + '" data-practice-point="' + escapeHtml(point.knowledgePointId) + '">练习</button>') + '</li>';
     }).join("");
     $("radarWrap").hidden = radarPoints.length < 3;
     $("radarState").textContent = radarPoints.length < 3 ?

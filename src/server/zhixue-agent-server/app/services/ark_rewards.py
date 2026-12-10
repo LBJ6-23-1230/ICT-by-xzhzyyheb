@@ -134,28 +134,24 @@ def state(repo, owner):
 
 
 def leaderboard(repo, owner, *, page=1, page_size=20):
-    """Rank active accounts by spendable coins from the same wallet records."""
+    """Rank active accounts by coins earned over the lifetime of the account."""
     if type(page) is not int or page < 1 or type(page_size) is not int or not 1 <= page_size <= 100:
         raise ValueError("页码须大于 0，每页须为 1 至 100 条")
     users = {row["userId"]: row for row in repo.query("users", {"status": "active"})
              if row.get("userId") and row["userId"] != DEMO_USER_ID}
-    balances = dict.fromkeys(users, 0)
+    totals = dict.fromkeys(users, 0)
     for reward in repo.list(EVENTS):
         user_id = reward.get("userId")
-        if user_id in balances:
-            balances[user_id] += reward["coins"]
-    for vessel in repo.list(VESSELS):
-        user_id = vessel.get("userId")
-        if user_id in balances:
-            balances[user_id] -= sum(vessel.get("unlocked", {}).values())
+        if user_id in totals:
+            totals[user_id] += reward["coins"]
 
-    ordered = sorted(users, key=lambda user_id: (-balances[user_id], users[user_id].get("createdAt") or "", user_id))
+    ordered = sorted(users, key=lambda user_id: (-totals[user_id], users[user_id].get("createdAt") or "", user_id))
     ranked = []
     mine = None
     rank = 0
     previous = None
     for position, user_id in enumerate(ordered, 1):
-        coins = balances[user_id]
+        coins = totals[user_id]
         if coins != previous:
             rank = position
             previous = coins
@@ -166,7 +162,7 @@ def leaderboard(repo, owner, *, page=1, page_size=20):
             mine = row
     page = min(page, max(1, (len(ranked) + page_size - 1) // page_size))
     start = (page - 1) * page_size
-    return dict(balanceBasis="available", total=len(ranked), page=page, pageSize=page_size,
+    return dict(balanceBasis="earned", total=len(ranked), page=page, pageSize=page_size,
                 top=ranked[:3], rows=ranked[start:start + page_size], mine=mine)
 
 

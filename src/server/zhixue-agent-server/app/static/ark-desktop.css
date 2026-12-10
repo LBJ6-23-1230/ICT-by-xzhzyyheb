@@ -85,18 +85,22 @@ button.primary:hover:not(:disabled) { background: #164643; }
 .overview .summary-strip > div { padding-block: 8px 10px; }
 .overview .summary-strip dd { font-size: 1.14rem; }
 #tracePanel { width: max-content; max-width: 100%; margin: 8px 0 0 auto; }
-#tracePanel summary { min-height: 35px; padding: 5px 10px; font-size: .81rem; }
-#tracePanel .body { position: absolute; top: 100%; right: 0; z-index: 3; width: min(440px,100%);
+#tracePanel > summary { min-height: 35px; padding: 5px 10px; font-size: .81rem; }
+#tracePanel .body { position: absolute; top: 100%; right: 0; z-index: 3; width: min(440px,100%); max-height: 65vh; overflow: auto;
   border: 1px solid var(--line); border-radius: 9px; background: #fff; box-shadow: 0 12px 32px #1a3a3920; }
-.conversation { width: min(100%,810px); margin-inline: auto; display: flex; flex-direction: column; }
-.chat-page:not(.has-chat) .conversation { margin-top: clamp(48px,15vh,157px); }
-.chat-page.has-chat .conversation { margin-top: 18px; }
+.technical-details { border-top: 1px solid var(--line); margin-top: 14px; padding-top: 8px; }
+.technical-details summary { cursor: pointer; color: var(--brand); padding: 4px 0; }
+.conversation { width: min(100%,940px); min-height: 0; margin-inline: auto; display: flex; flex-direction: column; }
+.chat-page:not(.has-chat) .conversation { margin-block: auto; padding-block: 28px; }
+.chat-page.has-chat { height: calc(100dvh - 58px); min-height: 550px; }
+.chat-page.has-chat .conversation { flex: 1; margin-top: 12px; }
+.has-chat .composer { flex: none; }
 .greeting { display: flex; justify-content: center; align-items: center; gap: 13px; margin: 0 0 21px; text-align: left; }
 .greeting h1 { margin: 0; font-size: clamp(1.4rem,3vw,1.96rem); }
 .greeting p { margin: 4px 0 0; color: var(--muted); font-size: .9rem; }
 .greeting-mark { width: 42px; }
 .has-chat .greeting { display: none; }
-#chat { max-height: min(53dvh,660px); border-radius: 11px; padding-inline: 2px; }
+#chat { flex: 1; max-height: none; min-height: 0; overscroll-behavior: contain; border-radius: 11px; padding-inline: 2px; }
 #chat:empty { padding: 0; }
 #chat .msg.agent { background: #fff; }
 #chat .msg.user { background: #e3f1ec; }
@@ -117,6 +121,20 @@ button.primary:hover:not(:disabled) { background: #164643; }
 .screen-title h1 { margin: 0; font-size: clamp(1.55rem,3vw,2.15rem); }
 .archive-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 14px; align-items: start; }
 .archive-wide { grid-column: 1 / -1; }
+.work-followup { margin-top: 14px; }
+.summary-link { color: var(--brand); font: inherit; min-height: 0; padding: 0; background: transparent; border: 0; text-decoration: underline; text-underline-offset: .22em; }
+.archive-brief { grid-template-columns: repeat(auto-fit,minmax(105px,1fr)); background: #eaf4f0; border: 1px solid #d5e5df; border-radius: 9px; }
+.archive-point-list { list-style: none; margin: 12px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit,minmax(min(240px,100%),1fr)); gap: 8px; }
+.archive-point-list button { display: flex; justify-content: space-between; align-items: center; gap: 10px; width: 100%; text-align: left; overflow-wrap: anywhere; }
+.archive-point-list small { flex: none; color: var(--muted); }
+.import-feedback { padding: 10px 14px; border-radius: 8px; background: #e3f1eb; color: #1d5550; margin: 0 0 12px; }
+.import-feedback:empty { display: none; }
+.import-feedback[data-error] { background: #faeae5; color: #8c3b2d; }
+.import-row { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; margin-bottom: 8px; padding: 4px 0 9px; border-bottom: 1px solid var(--line); }
+.import-row .field-label { flex: 1 1 120px; margin: 0; min-width: 0; }
+.import-row .import-remove { flex: none; }
+.quiz-explanation { white-space: normal; margin-top: 10px; line-height: 1.65; }
+.mastery-list li:has(button) { grid-template-columns: minmax(80px,1fr) minmax(25px,1fr) auto auto; }
 .panel + #agentPlan { margin-top: 14px; }
 .archive-row {
   display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 7px 10px;
@@ -167,7 +185,7 @@ button.primary:hover:not(:disabled) { background: #164643; }
   #sideRail[data-mobile-open] #workNav { display: flex; margin-top: 8px; }
   #workspaceMain { padding: 13px 12px 27px; }
   .chat-page { min-height: calc(100dvh - 104px); }
-  .chat-page:not(.has-chat) .conversation { margin-top: clamp(37px,10vh,88px); }
+  .chat-page.has-chat { height: calc(100dvh - 104px); }
   .greeting { gap: 9px; }
   .greeting p { font-size: .81rem; }
   .overview > summary { align-items: flex-start; gap: 5px; padding: 9px 8px; }

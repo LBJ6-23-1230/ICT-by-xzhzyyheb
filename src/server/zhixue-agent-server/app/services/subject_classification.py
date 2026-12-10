@@ -53,7 +53,8 @@ def normalized_mastery(profile):
         if not isinstance(row, dict):
             continue
         item = dict(row)
-        course = item.get('sourceCourse') if item.get('courseConfirmed') else subject(item.get('sourceCourse'), item.get('knowledgePointName'), profile=profile)
+        explicit = item.get('courseConfirmed') or (item.get('source') == 'declared' and item.get('sourceCourse'))
+        course = item.get('sourceCourse') if explicit else subject(item.get('sourceCourse'), item.get('knowledgePointName'), profile=profile)
         item['sourceCourse'] = '' if course in ('待确认科目', '待分类', '其他', None) else course
         item['classificationRequired'] = not bool(item['sourceCourse'])
         rows.append(item)

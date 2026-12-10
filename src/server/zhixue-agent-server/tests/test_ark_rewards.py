@@ -100,7 +100,7 @@ def test_shop_offers_distinct_styles_at_original_exchange_prices(workspace):
     } <= {item["itemId"] for item in items}
 
 
-def test_leaderboard_ranks_available_coins_and_exposes_only_public_fields(workspace):
+def test_leaderboard_ranks_lifetime_coins_and_exposes_only_public_fields(workspace):
     alpha = register(workspace, "ark-alpha")
     bravo = register(workspace, "ark-bravo")
     owner = register(workspace, "ark-owner")
@@ -130,7 +130,7 @@ def test_leaderboard_ranks_available_coins_and_exposes_only_public_fields(worksp
 
     board = ark_rewards.leaderboard(repo, owner_id, page_size=2)
     first, second = board["rows"]
-    assert board["balanceBasis"] == "available"
+    assert board["balanceBasis"] == "earned"
     assert board["total"] == 3
     assert first["coins"] == second["coins"] == 10
     assert first["rank"] == second["rank"] == 1
@@ -138,11 +138,13 @@ def test_leaderboard_ranks_available_coins_and_exposes_only_public_fields(worksp
     assert board["mine"] == {"nickname": "ark-owner", "coins": 8, "rank": 3, "isYou": True}
     assert board["top"] == [first, second, board["mine"]]
 
-    purchase = workspace.post("/api/v2/workbench/ark/unlock", headers=owner, json={"itemId": "jade-paint"})
+    purchase = workspace.post("/api/v2/workbench/ark/unlock", headers=alpha, json={"itemId": "jade-paint"})
     assert purchase.status_code == 200
+    assert purchase.get_json()["balance"] == 2
     board = ark_rewards.leaderboard(repo, owner_id, page=2, page_size=2)
     assert board["page"] == 2
-    assert board["rows"] == [{"nickname": "ark-owner", "coins": 0, "rank": 3, "isYou": True}]
+    assert board["top"] == [first, second, board["mine"]]
+    assert board["rows"] == [{"nickname": "ark-owner", "coins": 8, "rank": 3, "isYou": True}]
     assert board["rows"] == [board["mine"]]
 
 

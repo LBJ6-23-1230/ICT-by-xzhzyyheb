@@ -564,10 +564,6 @@ def profile_evidence():
 
     from app.services.ict_context import point_evidence
     mastery = point_evidence(_repository, user_id, profile)
-    for row in mastery:
-        row["knowledgePointName"] = knowledge_registry.name_of(
-            _repository, row["knowledgePointId"], row["knowledgePointName"])
-
     wrong = [{
         "exerciseId": row.get("exerciseId"),
         "knowledgePointId": row.get("knowledgePointId"),
@@ -682,7 +678,8 @@ def course_save():
     try:
         with _workspace_transaction(user_id) as repo:
             known = {ark_rewards.stable_label(row["courseName"]) for row in catalog.list_courses(repo, user_id)}
-            saved = catalog.save_course(repo, user_id, name, body.get("examDate") or "", old_name=old_name)
+            saved = catalog.save_course(repo, user_id, name, body.get("examDate") or "",
+                                        old_name=old_name, priority=body.get("priority") or "")
             reward = (ark_rewards.course_reward(repo, user_id, name)
                       if not old_name and ark_rewards.stable_label(name) not in known else None)
     except ValueError as error:

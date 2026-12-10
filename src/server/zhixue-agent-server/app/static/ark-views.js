@@ -62,7 +62,11 @@
     if (page === "courses") {
       void loadCatalog().catch(error => showNotice(error.message));
       void renderStudy();
+      void window.Ark.loadArchivePoints?.();
     }
+    if (page === "practice") void window.Ark.loadTopicPractice?.();
+    if (page === "lecture") void window.Ark.loadLecturePage?.();
+    if (page === "tasks") void loadTasks();
     if (page === "profile") void window.Ark.readProfile?.();
     if (page === "knowledge") void window.Ark.readLibraries?.();
     if (page === "wrong") void window.Ark.readWrongbook?.();
@@ -195,14 +199,11 @@
   };
 
   const agentRoles = {
-    secretary: ["学习秘书", "查看待办、截止与提醒。", "打开学习待办", () => showPage("personal")],
+    secretary: ["学习秘书", "汇总作业截止、考试和复习任务，也可用舟管家录入课程或考试。", "打开待办与提醒", () => showPage("tasks")],
     diagnosis: ["学情诊断", "根据掌握度和错题证据，找出接下来优先复习的知识点。", "发起学情诊断",
       () => showChatPrompt("根据最近的作答记录，帮我诊断薄弱知识点并给出依据。")],
     planner: ["复习规划", "选课程并按可用时间重排，查看任务与计划变更。", "", null],
-    exercise: ["练习辅导", "根据课程讲义出题，也可打开已经生成的题目。", "进入课程短测", () => {
-      showPage("chat");
-      window.Ark.coursePractice();
-    }],
+    exercise: ["练习辅导", "从知识点练习、讲义短测和历史练习中选择。", "按知识点出题", () => showPage("practice")],
     assessment: ["学习评估", "查看判分、错题及知识点掌握情况。", "查看学情画像", () => showPage("profile")]
   };
 
@@ -213,6 +214,66 @@
     void send();
   }
 
+  let agentTicket = 0;
+  const stat = (label, value) => '<div><dt>' + escapeHtml(label) + '</dt><dd>' + escapeHtml(value) + '</dd></div>';
+  const shortcut = (label, page) => '<button type="button" data-work-page="' + page + '">' + escapeHtml(label) + '</button>';
+  const actionPanel = (title, content) =>
+    '<section class="panel"><div class="panel-header"><h2>' + escapeHtml(title) + '</h2></div><div class="body">' + content + '</div></section>';
+  const archiveItem = (title, subtitle) => '<article class="archive-row"><div><h3>' + escapeHtml(title) +
+    '</h3><p class="src">' + escapeHtml(subtitle) + '</p></div></article>';
+
+  async function renderAgentWorkspace(name) {
+    const ticket = ++agentTicket;
+    const host = $("agentWorkspace");
+    host.innerHTML = notice("正在读取学习档案…");
+    try {
+      if (name === "secretary") {
+        const [today, study] = await Promise.all([getJson("/api/v1/today"), getJson("/api/v2/workbench/deadlines")]);
+        if (ticket !== agentTicket) return;
+        const due = ordered((study.deadlines || []).filter(row => !row.completed), row => row.daysLeft);
+        host.innerHTML = actionPanel("最近截止", due.slice(0, 4).map(({row}) =>
+          archiveItem(row.title, [row.courseName, row.dueDate].filter(Boolean).join(" · "))).join("") ||
+          notice("近期没有待处理的截止事项。") + '<button type="button" data-import="deadlines">导入 DDL</button>') +
+          actionPanel("复习待办", (today.allTasks || []).slice(0, 4).map(task =>
+            archiveItem(task.title || "学习任务", task.reason || task.courseName || "待完成")).join("") ||
+            notice("计划里暂无待办。") + '<button type="button" data-agent="planner">打开复习规划</button>');
+        return;
+      }
+      const [profile, catalog] = await Promise.all([getJson("/api/v2/agent/profile"), getJson("/api/v2/agent/catalog")]);
+      if (ticket !== agentTicket) return;
+      const points = profile.mastery || [], assessed = points.filter(point => point.assessed);
+      const wrongs = profile.wrongBook || [];
+      const weak = [...assessed].filter(point => point.masteryScore != null)
+        .sort((left, right) => left.masteryScore - right.masteryScore).slice(0, 4);
+      const counts = '<dl class="summary-strip archive-brief">' +
+        stat("知识点", points.length) + stat("已评估", assessed.length) +
+        stat("待评估", points.length - assessed.length) + stat("错题数", wrongs.length) + '</dl>';
+      if (name === "exercise") {
+        host.innerHTML = actionPanel("按知识点练习", notice("已有 " + points.length + " 个知识点。选择一个知识点，现场生成三题并查看解析。") +
+          shortcut("选择知识点", "practice") + '<button type="button" data-import="points">导入知识点</button>') +
+          actionPanel("按讲义或历史练习", notice("讲义短测会标注题目依据。也可以继续最近生成的练习。") +
+            '<div class="bar"><button type="button" id="agentLecturePractice">根据课程讲义出题</button>' +
+            '<button type="button" id="agentRecentPractice">继续最近练习</button></div>');
+        $("agentLecturePractice").onclick = () => { showPage("chat"); window.Ark.coursePractice(); };
+        $("agentRecentPractice").onclick = () => { showPage("chat"); void window.Ark.recentPractice(); };
+      } else if (name === "planner") {
+        host.innerHTML = actionPanel("规划依据", notice("当前学习范围有 " + (catalog.courses || []).length + " 门课程、" + points.length + " 个知识点。") +
+          shortcut("维护学习范围", "courses")) +
+          actionPanel("计划与截止", notice("选择主攻课程和可用时间后，核对任务的保留、调整和延后建议。") + shortcut("查看待办与提醒", "tasks"));
+      } else {
+        host.innerHTML = actionPanel("学情证据", counts + '<div class="bar">' + shortcut("查看学情画像", "profile") +
+          shortcut("查看错题本", "wrong") + '</div>') +
+          actionPanel(name === "diagnosis" ? "优先复习的知识点" : "近期错题", name === "diagnosis" ?
+            (weak.map(point => archiveItem(point.knowledgePointName, [point.sourceCourse, Math.round(point.masteryScore) + "% 掌握"].filter(Boolean).join(" · "))).join("") ||
+              notice("完成知识点练习后，这里会列出优先复习项。") + shortcut("开始练习", "practice")) :
+            (wrongs.slice(0, 4).map(item => archiveItem(item.knowledgePointName || item.stem || "错题", item.courseName || "待归类")).join("") ||
+              notice("暂未记录错题。") + shortcut("开始练习", "practice")));
+      }
+    } catch (error) {
+      if (ticket === agentTicket) host.innerHTML = notice("学习数据读取失败：" + error.message);
+    }
+  }
+
   function openAgent(name, source) {
     const role = agentRoles[name];
     if (!role) return;
@@ -221,7 +282,8 @@
     $("agentInformation").innerHTML = '<p>' + escapeHtml(role[1]) + '</p>' +
       (role[2] ? '<button class="primary" type="button" id="agentAction">' + escapeHtml(role[2]) + '</button>' : '');
     if (role[3]) $("agentAction").onclick = role[3];
-    showPage("agent", source);
+    showPage("agent", source || nav.querySelector('[data-agent="' + name + '"]'));
+    void renderAgentWorkspace(name);
     if (name === "planner") void window.loadPlan?.();
   }
 
@@ -257,7 +319,7 @@
     const priority = row.priority;
     const tag = days != null && days < 0 ? "已逾期" : priority === "高" || (days != null && days <= 3) ? "高" :
       priority === "低" || (days != null && days > 14) ? "低" : "中";
-    return { rank: tag === "高" ? 0 : tag === "中" ? 1 : tag === "低" ? 2 : 3, tag };
+    return { rank: tag === "已逾期" ? -1 : tag === "高" ? 0 : tag === "中" ? 1 : 2, tag };
   }
 
   function ordered(rows, getDays) {
@@ -273,6 +335,7 @@
 
   function syncCourses(items) {
     courses = items;
+    window.Ark.syncLectureOptions?.(courses);
     const pick = $("recommendCourse");
     const last = pick.value;
     pick.replaceChildren(new Option("选择课程", ""));
@@ -281,7 +344,8 @@
     $("courseRows").innerHTML = ordered(courses, row => daysUntil(row.examDate)).map(({ row, tag }) =>
       '<article class="archive-row"><div><h3>' + escapeHtml(row.courseName) + '</h3><p class="src">' +
       escapeHtml(row.examDate ? "考试 " + row.examDate : "考试日期待填写") + ' · ' + escapeHtml(row.pointCount) +
-      ' 个知识点</p>' + marker(tag) + '</div><div class="archive-actions"><button type="button" data-points="' +
+      ' 个知识点</p>' + marker(tag) + '</div><div class="archive-actions"><button type="button" data-practice-course="' +
+      escapeHtml(row.courseName) + '">练习</button><button type="button" data-points="' +
       escapeHtml(row.courseName) + '">知识点</button><button type="button" data-edit-course="' +
       escapeHtml(row.courseName) + '">编辑</button></div></article>').join("") || notice("还没有课程。可导入课表或手动添加。");
   }
@@ -368,6 +432,7 @@
           await http("/api/v2/agent/points", "POST", { courseName: course, names });
           await loadCatalog();
           void loadProfile();
+          void window.Ark.loadArchivePoints?.();
           output.textContent = "已加入 " + course + " 的学习范围。";
         } catch (error) {
           output.textContent = error.message;
@@ -381,115 +446,220 @@
   };
 
   let importKind = "";
-  let importRows = [];
   let importTicket = 0;
   const importStatus = $("impStatus");
+  const importFields = {
+    schedule: { courseName: ["课程", "", true, 60], examDate: ["考试日期（可空）", "date"], priority: ["优先级"] },
+    deadlines: { courseName: ["课程（可空）", "", false, 60], title: ["事项", "", true, 120], dueDate: ["截止日期", "date", true], priority: ["优先级"], type: ["类型"] },
+    points: { name: ["知识点", "", true, 60] }
+  };
+
+  function reportImport(message, error = false) {
+    importStatus.textContent = message;
+    importStatus.toggleAttribute("data-error", error);
+    if (error && active === "import") importStatus.scrollIntoView({ block: "nearest" });
+  }
+
   function invalidateImport() {
     ++importTicket;
-    importRows = [];
     $("impRows").replaceChildren();
+    $("impReview").hidden = true;
     $("impSave").disabled = true;
-    importStatus.textContent = "";
+    reportImport("");
   }
 
   function openImportView(kind) {
+    const links = { schedule: "btnSchedule", deadlines: "btnDeadline", points: "btnPointImport" };
+    if (!links[kind]) return;
+    if (active === "import" && importKind === kind) return;
     importKind = kind;
     invalidateImport();
     const schedule = kind === "schedule";
-    selectNavigation($(schedule ? "btnSchedule" : "btnDeadline"), "true");
-    $("impTitle").textContent = schedule ? "导入课表" : "导入截止";
+    const points = kind === "points";
+    $("impTitle").textContent = schedule ? "导入课表" : points ? "导入知识点" : "导入 DDL";
     $("impHint").textContent = schedule ? "支持课表截图、CSV、JSON 和逐行课程名，检查预览后确认。" :
-      "支持 CSV、JSON，或逐行输入「课程 事项 YYYY-MM-DD」，检查预览后确认。";
-    $("impFile").accept = schedule ? "image/*,.csv,.json,.txt" : ".csv,.json,.txt";
+      points ? "选择所属课程。可粘贴知识点或上传 TXT、Markdown、单列 CSV，每行一个。" :
+      "录入作业、报告或考试的截止日期。支持 CSV、JSON，或逐行输入「课程 事项 YYYY-MM-DD」。";
+    $("impFile").accept = schedule ? "image/*,.csv,.json,.txt" : points ? ".txt,.md,.csv" : ".csv,.json,.txt";
     $("impFile").value = "";
     $("impText").value = "";
-    $("impText").placeholder = schedule ? "例如：数据结构" : "例如：数据结构 实验报告 2026-12-10";
-    showDialog("importModal");
+    $("impText").placeholder = schedule ? "例如：数据结构" : points ? "例如：二叉树后序遍历" : "例如：数据结构 实验报告 2026-12-10";
+    $("impCourseRow").hidden = !points;
+    showPage("import", $(links[kind]));
+    if (points) {
+      const select = $("impCourse");
+      const update = () => {
+        const selected = select.value || catalogState.course;
+        select.replaceChildren(new Option("选择已录入的课程", ""),
+          ...courses.map(row => new Option(row.courseName, row.courseName)));
+        select.value = courses.some(row => row.courseName === selected) ? selected : courses.length === 1 ? courses[0].courseName : "";
+      };
+      update();
+      void loadCatalog().then(update).catch(error => reportImport(error.message, true));
+    }
   }
-  $("impClose").onclick = () => { invalidateImport(); hideDialog("importModal"); };
+
+  function appendImportRow(values = {}) {
+    const row = document.createElement("div");
+    row.className = "import-row";
+    const fields = Object.entries(importFields[importKind]).map(([name, [label, type, required, max]]) => {
+      const value = values[name] || "";
+      let field;
+      if (name === "priority") field = '<select name="priority">' + priorities(value || "中") + '</select>';
+      else if (name === "type") field = '<select name="type"><option value="assignment">作业</option><option value="exam"' +
+        (value === "exam" ? ' selected' : '') + '>考试</option></select>';
+      else field = '<input name="' + name + '" type="' + (type || "text") +
+        '" value="' + escapeHtml(value) + '"' + (max ? ' maxlength="' + max + '"' : '') + (required ? ' required' : '') + '>';
+      return '<label class="field-label">' + label + field + '</label>';
+    });
+    row.innerHTML = fields.join("") + '<button type="button" class="import-remove">删除此行</button>';
+    row.lastElementChild.onclick = () => {
+      row.remove();
+      $("impSave").disabled = !$("impRows").childElementCount;
+    };
+    $("impRows").append(row);
+    $("impSave").disabled = false;
+    return row;
+  }
+
+  $("impAdd").onclick = () => {
+    if ($("impRows").childElementCount >= 300) return reportImport("一次最多导入 300 条。", true);
+    appendImportRow().querySelector("input")?.focus();
+  };
   $("impText").oninput = invalidateImport;
   $("impFile").onchange = invalidateImport;
+  $("impReviewForm").addEventListener("invalid", event => {
+    const field = event.target.closest("label")?.textContent.trim() || "必填项";
+    reportImport("请检查预览中的“" + field + "”。", true);
+  }, true);
   $("impPreview").onclick = async () => {
     const ticket = ++importTicket;
-    importRows = [];
-    $("impSave").disabled = true;
+    const kind = importKind;
     $("impPreview").disabled = true;
-    importStatus.textContent = "正在解析…";
+    reportImport("正在解析…");
     try {
       const file = $("impFile").files[0];
-      const input = { kind: importKind };
-      if (file?.type.startsWith("image/")) {
-        input.imageBase64 = await imageToBase64(file);
-      } else {
+      const input = { kind };
+      if (file?.type.startsWith("image/")) input.imageBase64 = await imageToBase64(file);
+      else {
         if (file?.size > 250000) throw new Error("文件过大，请分批导入。");
         input.text = file ? await file.text() : $("impText").value;
       }
-      const response = await http("/api/v2/workbench/import-preview", "POST", input);
-      if (ticket !== importTicket || !$("importModal").classList.contains("open")) return;
-      importRows = response.rows || [];
-      $("impRows").innerHTML = '<ul class="record-list">' + importRows.map(row => '<li class="record-row"><span>' +
-        escapeHtml([row.courseName, row.title].filter(Boolean).join(" · ")) + '</span><span class="src">' +
-        escapeHtml([row.examDate || row.dueDate, row.priority].filter(Boolean).join(" · ")) + '</span></li>').join("") + '</ul>';
-      importStatus.textContent = "可导入 " + importRows.length + " 条" + (response.skipped ? "，另有 " + response.skipped + " 条格式无效。" : "。");
-      $("impSave").disabled = !importRows.length;
+      let response;
+      if (kind === "points") {
+        if (!$("impCourse").value) throw new Error("请先选择已录入的课程。");
+        const names = (input.text || "").replace(/^\uFEFF/, "").split(/\r?\n/)
+          .map(line => line.trim().replace(/^[-*]\s+|^\d+[.、]\s*/, "").replace(/^"(.*)"$/, "$1").trim())
+          .filter(Boolean);
+        if (/^(知识点|知识点名称|名称|knowledgePointName)$/i.test(names[0] || "")) names.shift();
+        if (names.length > 300) throw new Error("一次最多预览 300 条，请分批导入。");
+        if (!names.length) throw new Error("请填写至少一个知识点。");
+        response = { rows: [...new Set(names)].map(name => ({ name })) };
+      } else {
+        response = await http("/api/v2/workbench/import-preview", "POST", input);
+      }
+      if (ticket !== importTicket) return;
+      $("impRows").replaceChildren();
+      (response.rows || []).forEach(appendImportRow);
+      $("impReview").hidden = false;
+      reportImport("已解析 " + response.rows.length + " 条" + (response.skipped ?
+        "，另有 " + response.skipped + " 条格式无效，可修正原文或在预览里补录。" : "，请核对后确认导入。"));
+      if (active === "import") $("impReview").scrollIntoView({ block: "nearest" });
     } catch (error) {
-      if (ticket === importTicket) importStatus.textContent = error.message;
+      if (ticket === importTicket) reportImport(error.message, true);
     } finally {
       $("impPreview").disabled = false;
     }
   };
-  $("impSave").onclick = async () => {
-    if (!importRows.length) return;
+  $("impReviewForm").onsubmit = async event => {
+    event.preventDefault();
+    if ($("impSave").disabled) return;
     const kind = importKind;
-    const rows = importRows;
+    const names = Object.keys(importFields[kind]);
+    const rows = [...$("impRows").children].map(row => Object.fromEntries(
+      names.map(name => [name, row.querySelector('[name="' + name + '"]').value.trim()])));
+    if (!rows.length) return;
+    for (const [index, row] of rows.entries()) {
+      if (names.some(name => {
+        const [, , required, max] = importFields[kind][name];
+        return (required && !row[name]) || (max && row[name].length > max);
+      })) return reportImport("请检查第 " + (index + 1) + " 行的必填项或文字长度。", true);
+      const date = row.examDate || row.dueDate;
+      if (date && !/^\d{4}-\d{2}-\d{2}$/.test(date)) return reportImport("第 " + (index + 1) + " 行的日期须使用四位年份。", true);
+    }
+    const courseName = $("impCourse").value;
+    if (kind === "points" && !courseName) return reportImport("请先选择已录入的课程。", true);
     const ticket = importTicket;
     $("impSave").disabled = true;
-    importStatus.textContent = "正在导入…";
+    $("impReview").inert = true;
+    $("impPreview").disabled = true;
+    reportImport("正在导入…");
     try {
-      const data = await http("/api/v2/agent/" + kind, "POST", kind === "schedule" ? { courses: rows } : { items: rows });
-      if (ticket === importTicket && $("importModal").classList.contains("open")) hideDialog("importModal");
-      showNotice(["已导入 " + data.saved + " 条" + (kind === "schedule" ? "课程" : "截止事项"),
-        window.Ark.rewardText(data.rewards)].filter(Boolean).join(" · "));
-      void renderStudy();
-      void window.loadPlan?.();
-      if (kind === "schedule") void loadCatalog().catch(error => showNotice(error.message));
-      if (active === "personal") void loadPersonal();
+      const payload = kind === "schedule" ? { courses: rows } : kind === "points" ?
+        { courseName, names: rows.map(row => row.name) } : { items: rows };
+      const data = await http("/api/v2/agent/" + kind, "POST", payload);
+      const summary = kind === "points" ? "“" + courseName + "”已加入 " + data.added.length + " 个新知识点。" :
+        "已导入 " + data.saved + " 条" + (kind === "schedule" ? "课程" : "截止事项") + "。";
+      const message = [summary, window.Ark.rewardText(data.rewards)].filter(Boolean).join(" ");
+      if (ticket === importTicket) {
+        invalidateImport();
+        $("impText").value = $("impFile").value = "";
+        reportImport(message);
+        if (active === "import") window.scrollTo(0, 0);
+      }
+      if (kind === "deadlines") {
+        void renderStudy();
+        if (active === "tasks") void loadTasks();
+      } else void loadCatalog().catch(error => showNotice(error.message));
+      if (kind === "points") void loadProfile();
     } catch (error) {
       if (ticket === importTicket) {
-        importStatus.textContent = error.message;
+        reportImport(error.message, true);
         $("impSave").disabled = false;
       }
+    } finally {
+      $("impReview").inert = false;
+      $("impPreview").disabled = false;
     }
   };
 
   async function loadPersonal() {
-    const [profileResult, reminderResult, deadlineResult] = await Promise.allSettled([
-      getJson("/api/v2/agent/profile"),
-      getJson("/api/v1/today"),
-      getJson("/api/v2/workbench/deadlines")
-    ]);
+    const [profileResult] = await Promise.allSettled([getJson("/api/v2/agent/profile")]);
     const profile = profileResult.value;
     $("personalData").innerHTML = profile ?
       '<dl class="record-list"><div class="record-row"><dt>学习知识点</dt><dd>' + (profile.mastery || []).length +
       '</dd></div><div class="record-row"><dt>已评估</dt><dd>' + (profile.mastery || []).filter(row => row.assessed).length +
       '</dd></div><div class="record-row"><dt>错题</dt><dd>' + (profile.wrongBook || []).length + '</dd></div></dl>' :
       notice("当前无法读取学习数据。");
-    const reminders = reminderResult.value?.allTasks || [];
-    const due = ordered((deadlineResult.value?.deadlines || []).filter(item => !item.completed), item => item.daysLeft);
-    $("personalReminders").innerHTML = reminders.map(task =>
-      '<article class="archive-row"><div><h3>' + escapeHtml(task.title || task.objectTitle || "学习待办") +
-      '</h3><p class="src">' + escapeHtml(task.reason || (task.status === "snoozed" ? "已稍后提醒" : "等待处理")) +
-      '</p></div></article>').join("") + due.map(({ row, tag }) =>
-      '<article class="archive-row"><div><h3>' + escapeHtml(row.title) + '</h3><p class="src">' +
-      escapeHtml(row.dueDate) + '</p>' + marker(tag) + '</div><div class="archive-actions">' +
-      deadlineProgress(row) + '</div></article>').join("") ||
-      notice(reminderResult.status === "rejected" && deadlineResult.status === "rejected" ? "待办暂时无法读取。" : "暂无待办和截止提醒。");
-
     void window.Ark.loadAccountPanel?.();
   }
 
-  async function openToday(suggestions) {
-    openModal(suggestions ? "今日学习建议" : "今日任务", '<p class="empty" role="status">正在读取学习安排…</p>');
+  let tasksTicket = 0;
+  async function loadTasks() {
+    const ticket = ++tasksTicket;
+    const [reminderResult, deadlineResult] = await Promise.allSettled([
+      getJson("/api/v1/today"), getJson("/api/v2/workbench/deadlines")
+    ]);
+    if (ticket !== tasksTicket) return;
+    const reminders = reminderResult.value?.allTasks || [];
+    const due = ordered((deadlineResult.value?.deadlines || []).filter(item => !item.completed), item => item.daysLeft);
+    const total = deadlineResult.status === "fulfilled" ? due.length : "—";
+    $("taskSummary").innerHTML = stat("未完成 DDL", total) + stat("已经逾期", total === "—" ? total :
+      due.filter(item => item.days != null && item.days < 0).length) + stat("今天截止", total === "—" ? total :
+      due.filter(item => item.days === 0).length) + stat("计划待办", reminderResult.status === "fulfilled" ? reminders.length : "—");
+    $("taskDeadlines").innerHTML = due.map(({ row, tag }) =>
+      '<article class="archive-row"><div><h3>' + escapeHtml(row.title) + '</h3><p class="src">' +
+      escapeHtml([row.courseName, row.dueDate].filter(Boolean).join(" · ")) + '</p>' + marker(tag) +
+      '</div><div class="archive-actions">' + deadlineProgress(row) + '</div></article>').join("") ||
+      notice(deadlineResult.status === "rejected" ? "截止提醒暂时无法读取。" : "暂无未完成的作业或考试。");
+    $("taskPlan").innerHTML = reminders.map(task => archiveItem(task.title || task.objectTitle || "学习待办",
+      [task.courseName, task.reason || (task.status === "snoozed" ? "已稍后提醒" : "等待处理"),
+        task.durationMinutes > 0 ? task.durationMinutes + " 分钟" : ""].filter(Boolean).join(" · "))).join("") ||
+      notice(reminderResult.status === "rejected" ? "计划待办暂时无法读取。" : "暂时没有复习待办。");
+  }
+
+  async function openToday() {
+    openModal("今日学习建议", '<p class="empty" role="status">正在读取学习安排…</p>');
     const content = $("modalBody");
     const loading = content.firstElementChild;
     const isCurrent = () => loading.isConnected && $("modal").classList.contains("open");
@@ -504,18 +674,13 @@
       if (!isCurrent()) return;
       const due = ordered((study.deadlines || []).filter(row => !row.completed), row => row.daysLeft);
       const dueNow = due.filter(item => item.days <= 0);
-      if (suggestions) {
-        const nextDue = dueNow[0] || (!today.highlight && due.find(item => item.days <= 3));
-        const next = nextDue ? dueRow(nextDue) : today.highlight ? taskRow(today.highlight) : "";
-        content.innerHTML = next ? '<h4>建议先做</h4>' + next : notice(today.guidance || "暂时没有可推荐的复习任务。");
-      } else {
-        content.innerHTML = '<h4>今日截止与逾期</h4>' + (dueNow.map(dueRow).join("") || notice("没有今天截止或逾期的事项。")) +
-          '<h4>计划待办与复习提醒</h4>' + ((today.allTasks || []).map(taskRow).join("") || notice("暂无计划待办。"));
-      }
+      const nextDue = dueNow[0] || (!today.highlight && due.find(item => item.days <= 3));
+      const next = nextDue ? dueRow(nextDue) : today.highlight ? taskRow(today.highlight) : "";
+      content.innerHTML = next ? '<h4>建议先做</h4>' + next : notice(today.guidance || "暂时没有可推荐的复习任务。");
       content.insertAdjacentHTML("beforeend", '<div class="panel-actions"><button type="button" id="todayOpenPlan">查看复习计划</button>' +
-        (suggestions ? '<button type="button" id="todayOpenTasks">查看今日任务</button>' : '') + '</div>');
+        '<button type="button" id="todayOpenTasks">查看待办与提醒</button></div>');
       $("todayOpenPlan").onclick = () => { closeModal(); openAgent("planner"); };
-      if (suggestions) $("todayOpenTasks").onclick = () => void openToday(false);
+      $("todayOpenTasks").onclick = () => { closeModal(); showPage("tasks"); };
     } catch (error) {
       if (isCurrent()) loading.textContent = "学习安排暂时无法读取：" + error.message;
     }
@@ -575,15 +740,16 @@
       ["file", "添加文件", "可以把讲义导入课程知识库，后续按资料检索和出题。", "选择讲义文件", () => window.Ark.chooseLecture()]
     ]],
     ["学习功能", [
-      ["today-advice", "今日学习建议", "从当前计划和临近截止的事项中，查看今天可以优先做什么。", "查看学习建议", () => void openToday(true)],
+      ["today-advice", "今日学习建议", "从当前计划和临近截止的事项中，查看今天可以优先做什么。", "查看学习建议", () => void openToday()],
       ["wrong-question", "错题诊断", "准备好题图或题干后，可以查看错因和解题步骤。", "打开错题诊断", () => window.Ark.openPhoto()],
       ["profile", "学情画像", "按科目查看掌握度、知识点和雷达图，了解哪些内容需要多练。", "查看学情画像", () => showPage("profile")],
-      ["today-tasks", "今日任务", "把今天截止的事项和计划待办放在一起查看。", "查看今日任务", () => void openToday(false)],
+      ["today-tasks", "待办与提醒", "把作业、考试截止和复习计划中的待办放在一起查看。", "打开待办与提醒", () => showPage("tasks")],
       ["edit-profile", "更新学习画像", "可以调整目标课程、学习目标和空闲时段，供后续规划使用。", "编辑学习画像", () => void editLearningProfile()]
     ]],
     ["练习与规划", [
       ["diagnosis", "找出薄弱知识点", "可以根据已有作答和错题证据，找出值得优先复习的知识点。", "进入学情诊断", () => openAgent("diagnosis")],
       ["planner", "按可用时间重排计划", "选定课程和可用时间后，可以查看哪些任务适合保留、调整或延后。", "进入复习规划", () => openAgent("planner")],
+      ["topic-practice", "按知识点出题", "选一个学习范围内的知识点，由大模型生成三道题。", "打开知识点练习", () => showPage("practice")],
       ["course-practice", "根据课程讲义出题", "选一门已上传讲义的课程，就可以按资料生成短测。", "准备讲义短测", () => window.Ark.coursePractice()],
       ["quiz", "课程题库短测", "可以从课程题库抽题。交卷后能查看得分和复习建议。", "打开题库短测", () => void window.Ark.localQuiz()],
       ["recent-practice", "继续最近的练习题", "可以查看最近生成的练习，继续作答。", "打开最近练习", () => window.Ark.recentPractice()]
@@ -672,7 +838,8 @@
     if (!button) return;
     if (button.id === "newChat") return newConversation(button);
     if (button.dataset.agent) return openAgent(button.dataset.agent, button);
-    if (button.dataset.page) showPage(button.dataset.page, button);
+    if (button.dataset.import) return openImportView(button.dataset.import);
+    if (button.dataset.page && button.id !== "btnPhoto") showPage(button.dataset.page, button);
   };
   root.addEventListener("click", event => {
     const button = event.target.closest("button");
@@ -680,6 +847,8 @@
     if (button?.dataset.agent) openAgent(button.dataset.agent, button);
     if (button?.hasAttribute("data-new-chat")) newConversation();
     if (button?.dataset.import) openImportView(button.dataset.import);
+    if (button?.dataset.workPage) showPage(button.dataset.workPage);
+    if (button?.dataset.practiceCourse) window.Ark.openTopicPractice?.(button.dataset.practiceCourse, button.dataset.practicePoint);
   });
 
   async function finishDeadline(button) {
@@ -690,7 +859,7 @@
         "/complete", "POST");
       showNotice(window.Ark.rewardText(result.rewards) || "学习任务已完成。");
       await renderStudy();
-      if (active === "personal") await loadPersonal();
+      if (active === "tasks") await loadTasks();
       void window.loadPlan?.();
     } catch (error) {
       showNotice(error.message);
@@ -701,8 +870,6 @@
     const expanded = $("sideRail").toggleAttribute("data-mobile-open");
     $("railToggle").setAttribute("aria-expanded", String(expanded));
   };
-  $("btnSchedule").onclick = () => openImportView("schedule");
-  $("btnDeadline").onclick = $("studyDeadline").onclick = () => openImportView("deadlines");
   $("profileDetails").onclick = showProfileOverview;
   $("editLearningProfile").onclick = editLearningProfile;
   $("localChatMode").onclick = event => setLocalMode(event.currentTarget.getAttribute("aria-pressed") !== "true", true);

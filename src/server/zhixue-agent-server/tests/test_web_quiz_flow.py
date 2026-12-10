@@ -3,6 +3,7 @@ from datetime import datetime, timezone
 import pytest
 
 from app import create_app
+from app.agent import exercise_gen
 from app.services.plan_review import today
 
 
@@ -68,3 +69,55 @@ def test_blank_account_can_grade_and_accept_review(tmp_path, monkeypatch, profil
                          headers=headers, json={"expectedPlanVersion": review["baseVersion"]})
     assert accept.status_code == 200, accept.get_json()
     assert accept.get_json()["review"]["status"] == "accepted"
+
+
+def test_declared_point_generates_new_rounds_without_lectures(tmp_path, monkeypatch):
+    monkeypatch.setenv("DEMO_ENABLED", "0")
+    monkeypatch.setenv("AGENTARTS_ENABLED", "0")
+    app = create_app(tmp_path / "topic.json")
+    client = app.test_client()
+
+    def register(name):
+        response = client.post("/api/v1/auth/register", json={
+            "loginName": name, "nickname": name, "password": "quiz-test-23456",
+        }).get_json()
+        return {"Authorization": "Bearer " + response["token"]}
+
+    owner = register("topic-owner")
+    other = register("topic-other")
+    course = "算法竞赛基础"
+    topic = "二叉树遍历"
+    added = client.post("/api/v2/agent/points", headers=owner, json={"courseName": course, "names": [topic]})
+    point_id = next(item["kpId"] for item in added.get_json()["points"] if item["inScope"])
+    calls = []
+
+    def generate(prompt, count):
+        calls.append((prompt, count))
+        return [
+            dict(exerciseId=f"topic-{len(calls)}-{index}", stem=f"二叉树遍历例题编号 {len(calls)}{index}",
+                 options=["A. 前序", "B. 后序", "C. 中序", "D. 层序"],
+                 answerKey="A", explanation="根节点先访问。", source="llm")
+            for index in range(count)
+        ]
+
+    monkeypatch.setattr(exercise_gen, "generate_exercises", generate)
+    route = "/api/v1/exercises/set-demo-data-structures-001"
+    query = dict(courseName=course, knowledgePointId=point_id, count=3, forceGenerate="true", roundId="one")
+    assert client.get(route, headers=other, query_string=query).status_code == 400
+    first = client.get(route, headers=owner, query_string=query)
+    assert first.status_code == 200, first.get_json()
+    assert client.get(route, headers=owner, query_string=query).get_json() == first.get_json()
+    items = first.get_json()["exercises"]
+    assert len(items) == 3
+    assert all(item["source"] == "llm" and "answerKey" not in item for item in items)
+    answers = [{"exerciseId": item["exerciseId"], "answer": "B"} for item in items]
+    grade = client.post("/api/v2/agent/grade", headers=owner, json={"answers": answers, "submissionId": "topic-test"})
+    assert grade.status_code == 200, grade.get_json()
+    assert grade.get_json()["score"] == 0
+    profile = client.get("/api/v2/agent/profile", headers=owner).get_json()
+    assert any(row["knowledgePointId"] == point_id and row["assessed"] for row in profile["mastery"])
+    assert {row["exerciseId"] for row in profile["wrongBook"]} == {item["exerciseId"] for item in items}
+    second = client.get(route, headers=owner, query_string=dict(query, roundId="two")).get_json()
+    assert len(second["exercises"]) == 3
+    assert set(item["exerciseId"] for item in items).isdisjoint(item["exerciseId"] for item in second["exercises"])
+    assert calls == [(course + "：" + topic, 3)] * 2

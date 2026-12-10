@@ -46,8 +46,8 @@
   function setMode(register) {
     registering = register;
     $("authHeading").textContent = register ? "注册账号" : "登录工作台";
-    $("authAccountLabel").textContent = register ? "账号名" : "账号名或已绑定手机号";
-    $("authAccount").placeholder = register ? "3 至 32 位字母、数字、点、横线或下划线" : "";
+    $("authAccountLabel").textContent = register ? "登录账号" : "登录账号或已绑定手机号";
+    $("authAccountHelp").hidden = !register;
     $("authNickname").required = register;
     $("authNicknameRow").hidden = !register;
     // 注册只收"账号名 + 昵称 + 密码"：后端走 web_accounts.register，不会绑定手机号。

@@ -229,8 +229,8 @@
     <div class="auth-brand"><span class="ark-mark" aria-hidden="true"><i></i></span><span>知序方舟<span>学习工作台</span></span></div>
     <h1 id="authHeading">登录工作台</h1>
     <form id="authForm">
-      <label class="field-label"><span id="authAccountLabel">账号名或已绑定手机号</span><input id="authAccount" name="loginName" autocomplete="username" required maxlength="32" /></label>
-      <label class="field-label" id="authNicknameRow" hidden>昵称<input name="nickname" id="authNickname" autocomplete="nickname" maxlength="16" /></label>
+      <label class="field-label"><span id="authAccountLabel">登录账号或已绑定手机号</span><input id="authAccount" name="loginName" autocomplete="username" required maxlength="32" /><small id="authAccountHelp" class="src" hidden>只用于登录。请输入 3 至 32 位字母、数字、点、横线或下划线。</small></label>
+      <label class="field-label" id="authNicknameRow" hidden>显示昵称<input name="nickname" id="authNickname" autocomplete="nickname" maxlength="16" /><small class="src">显示在方舟排名等位置，可在个人中心修改。</small></label>
       <label class="field-label">密码<input id="authPassword" name="password" type="password" autocomplete="current-password" minlength="6" maxlength="72" required /></label>
       <div class="auth-actions">
         <button type="submit" id="authSubmit" class="primary">登录</button>
@@ -318,19 +318,22 @@
         <details class="nav-group">
           <summary><span class="workspace-icon icon-upload" aria-hidden="true"><i></i></span>上传与导入</summary>
           <div class="nav-items">
-            <button id="btnUpload" type="button">上传讲义</button>
-            <button id="btnPhoto" type="button">上传错题</button>
-            <button id="btnSchedule" type="button">导入课表</button>
-            <button id="btnDeadline" type="button">导入截止</button>
+            <button id="btnUpload" type="button" data-page="lecture">上传讲义</button>
+            <button id="btnPhoto" type="button" data-page="photo">上传错题</button>
+            <button id="btnSchedule" type="button" data-import="schedule">导入课表</button>
+            <button id="btnDeadline" type="button" data-import="deadlines">导入 DDL</button>
+            <button id="btnPointImport" type="button" data-import="points">导入知识点</button>
           </div>
         </details>
         <details class="nav-group">
           <summary><span class="workspace-icon icon-archive" aria-hidden="true"><i></i></span>学习档案</summary>
           <div class="nav-items">
             <button id="scopeChip" type="button" data-page="courses">课程与知识点</button>
+            <button id="practiceChip" type="button" data-page="practice">知识点练习</button>
             <button id="profileChip" type="button" data-page="profile">学情画像</button>
             <button id="wrongChip" type="button" data-page="wrong">我的错题本</button>
             <button id="knowledgeChip" type="button" data-page="knowledge">我的知识库</button>
+            <button id="tasksChip" type="button" data-page="tasks">待办与提醒</button>
           </div>
         </details>
         <details class="nav-group">
@@ -371,31 +374,31 @@
           </summary>
           <dl class="summary-strip" aria-label="学习概况">
             <div><dt>已录入课程</dt><dd id="courseTotal">—</dd></div>
-            <div><dt>3 天内截止</dt><dd id="deadlineTotal">—</dd></div>
+            <div><dt><button type="button" class="summary-link" data-work-page="tasks">3 天内截止</button></dt><dd id="deadlineTotal">—</dd></div>
             <div><dt>已评估知识点</dt><dd id="assessedTotal">—</dd></div>
             <div><dt>错题</dt><dd id="wrongTotal">—</dd></div>
           </dl>
         </details>
                 <details class="panel trace" id="tracePanel">
-          <summary>执行记录 <span class="trace-count" id="traceCount">暂无记录</span></summary>
+          <summary id="traceSummary">回答过程 <span class="trace-count" id="traceCount">暂无记录</span></summary>
           <div class="body">
-            <p class="src">AgentArts 控制器与工作流</p>
+            <p class="src">查看本次由哪项学习功能处理，以及是否读取了课程、学情或讲义。</p>
             <ul class="workflow-list" aria-label="已知工作流">
               <li data-workflow="wf-butler">学习管家</li>
               <li data-workflow="wf-diagnosis">学情诊断</li>
               <li data-workflow="wf-planner">复习规划</li>
               <li data-workflow="wf-exercise">资料出题</li>
               <li data-workflow="wf-assessment">作答评估</li>
-              <li data-workflow="wf-fallback">默认兜底</li>
+              <li data-workflow="wf-fallback">使用指引与一般问答</li>
             </ul>
 
-            <div id="timeline" aria-live="polite"><p class="empty">发送问题后，可在这里查看工作流与工具调用。</p></div>
-            <h3>运行详情</h3>
-            <div id="evidence">
+            <div id="timeline" aria-live="polite"><p class="empty">发送问题后，这里会显示本次处理步骤。</p></div>
+            <details id="evidence" class="technical-details">
+              <summary>技术详情</summary>
               <div id="runinfo"><p class="empty">请求开始后，显示运行和会话编号。</p></div>
               <div id="runtime" class="src"></div>
               <div id="artifactInfo"></div>
-            </div>
+            </details>
           </div>
         </details>
       </div>
@@ -462,8 +465,12 @@
           <div class="body" id="courseRows"></div>
         </section>
         <section class="panel">
-          <div class="panel-header"><h2>全部截止</h2><button class="more" id="studyDeadline" type="button">导入截止</button></div>
+          <div class="panel-header"><h2>全部 DDL</h2><button class="more" id="studyDeadline" type="button" data-import="deadlines">导入 DDL</button></div>
           <div class="body" id="study"></div>
+        </section>
+        <section class="panel archive-wide">
+          <div class="panel-header"><h2>点选知识点练习</h2><button type="button" data-import="points">导入知识点</button></div>
+          <div class="body" id="archivePoints"></div>
         </section>
         <section class="panel archive-wide">
           <div class="panel-header"><h2>推荐知识点</h2></div>
@@ -475,6 +482,35 @@
             <div id="recommendResult" class="page-status" aria-live="polite"></div>
           </div>
         </section>
+      </div>
+    </section>
+
+    <section class="work-page" data-screen="practice" hidden>
+      <div class="screen-title"><h1 tabindex="-1">知识点练习</h1><button type="button" data-import="points">导入知识点</button></div>
+      <section class="panel">
+        <div class="panel-header"><h2>选课与出题</h2><span class="badge cloud">大模型出题</span></div>
+        <div class="body">
+          <p class="src">选中已加入学习范围的知识点，生成 3 道练习题。交卷后查看解析，结果会写入学情画像和错题本。</p>
+          <form class="inline-form" id="topicPracticeForm">
+            <label>课程<select id="topicPracticeCourse" required></select></label>
+            <label>知识点<select id="topicPracticePoint" required></select></label>
+            <button class="primary" type="submit" id="topicPracticeStart" disabled>生成练习</button>
+          </form>
+          <p class="page-status" id="topicPracticeStatus" role="status"></p>
+        </div>
+      </section>
+      <section class="panel work-followup" id="topicPracticePanel" hidden>
+        <div class="panel-header"><h2 id="topicPracticeTitle"></h2></div>
+        <div class="body" id="topicPracticeQuestions"></div>
+      </section>
+    </section>
+
+    <section class="work-page" data-screen="tasks" hidden>
+      <div class="screen-title"><h1 tabindex="-1">待办与提醒</h1><button type="button" data-import="deadlines">导入 DDL</button></div>
+      <dl class="summary-strip archive-brief" id="taskSummary" aria-label="待办概况"></dl>
+      <div class="archive-grid">
+        <section class="panel"><div class="panel-header"><h2>作业与考试 DDL</h2></div><div class="body" id="taskDeadlines"></div></section>
+        <section class="panel"><div class="panel-header"><h2>复习计划中的待办</h2><button type="button" data-agent="planner">查看计划</button></div><div class="body" id="taskPlan"></div></section>
       </div>
     </section>
 
@@ -522,6 +558,7 @@
     <section class="work-page" data-screen="agent" hidden>
       <div class="screen-title"><h1 tabindex="-1" id="agentHeading">智能体</h1></div>
       <section class="panel" id="agentIntro"><div class="body" id="agentInformation"></div></section>
+      <div class="archive-grid work-followup" id="agentWorkspace" aria-live="polite"></div>
               <section class="panel plan-panel" aria-labelledby="planTitle" id="agentPlan" hidden>
           <div class="panel-header">
             <h2 id="planTitle">复习计划</h2>
@@ -538,6 +575,46 @@
             <div class="plan-content" id="planContent" aria-live="polite"><p class="empty">正在读取当前计划…</p></div>
           </div>
         </section>
+    </section>
+
+    <section class="work-page" data-screen="lecture" hidden>
+      <div class="screen-title"><h1 tabindex="-1">上传讲义</h1><button type="button" data-work-page="knowledge">查看我的知识库</button></div>
+      <section class="panel">
+        <div class="panel-header"><h2>讲义所属课程</h2></div>
+        <div class="body">
+          <p class="src">资料会保存到所选课程的知识库，可用于资料检索、讲义出题和提取知识点。</p>
+          <label class="field-label">课程<select id="lecturePageCourse"></select></label>
+          <button type="button" class="primary" id="lecturePagePick">选择讲义文件</button>
+          <button type="button" id="lectureManageCourses">添加课程</button>
+          <p class="page-status" id="lecturePageStatus" role="status"></p>
+          <div id="lecturePageDocument"></div>
+        </div>
+      </section>
+    </section>
+
+    <section class="work-page" data-screen="import" hidden>
+      <div class="screen-title"><h1 tabindex="-1" id="impTitle">导入</h1><button type="button" data-work-page="courses">查看课程与知识点</button></div>
+      <p class="page-status import-feedback" id="impStatus" role="status"></p>
+      <section class="panel">
+        <div class="panel-header"><h2>准备导入内容</h2></div>
+        <div class="body">
+          <p class="src" id="impHint"></p>
+          <label class="field-label" id="impCourseRow" hidden>所属课程<select id="impCourse"></select></label>
+          <label class="field-label">粘贴内容<textarea id="impText" rows="5" aria-describedby="impHint"></textarea></label>
+          <label class="field-label">选择文件<input type="file" id="impFile" /></label>
+          <button id="impPreview" type="button">解析并预览</button>
+        </div>
+      </section>
+      <section class="panel work-followup" id="impReview" hidden>
+        <div class="panel-header"><h2>核对导入内容</h2><button id="impAdd" type="button">添加一行</button></div>
+        <div class="body">
+          <p class="src">可修改识别结果、删除多余行，检查无误后保存。</p>
+          <form id="impReviewForm">
+            <div id="impRows"></div>
+            <button class="primary" id="impSave" type="submit" disabled>确认导入</button>
+          </form>
+        </div>
+      </section>
     </section>
 
     <section class="work-page" data-screen="photo" hidden>
@@ -639,7 +716,7 @@
       <div id="arkPodium" class="ark-podium" aria-label="余额排名前三位"></div>
       <section class="ark-own-rank" id="arkOwnRank" aria-label="我的排名" hidden></section>
       <section class="panel ark-rank-board">
-        <div class="panel-header"><h2>方舟币排名</h2><span id="arkRankMeta" class="src"></span></div>
+          <div class="panel-header"><h2>累计方舟币排名</h2><span id="arkRankMeta" class="src"></span></div>
         <div class="body">
           <p id="arkRankStatus" class="page-status" role="status"></p>
           <ol id="arkRankRows" class="ark-rank-list"></ol>
@@ -661,10 +738,6 @@
         <section class="panel">
           <div class="panel-header"><h2>账号管理</h2></div>
           <div class="body" id="accountPanel"></div>
-        </section>
-        <section class="panel archive-wide">
-          <div class="panel-header"><h2>待办与提醒</h2><button class="more" type="button" data-import="deadlines">导入截止</button></div>
-          <div class="body" id="personalReminders"></div>
         </section>
       </div>
     </section>
@@ -726,23 +799,6 @@
   </div>
 </div>
 
-<div class="modal" id="importModal" role="dialog" aria-modal="true" aria-labelledby="impTitle">
-  <div class="box">
-    <button class="close" id="impClose" aria-label="关闭导入" type="button">×</button>
-    <h3 id="impTitle">导入</h3>
-    <p class="empty" id="impHint"></p>
-    <label class="field-label">粘贴内容
-      <textarea id="impText" rows="5" aria-describedby="impHint"></textarea>
-    </label>
-    <label class="field-label">选择文件<input type="file" id="impFile" /></label>
-    <div class="bar panel-actions">
-      <button id="impPreview" type="button">预览导入</button>
-      <button class="primary" id="impSave" type="button" disabled>确认导入</button>
-    </div>
-    <div class="page-status" id="impStatus" role="status"></div>
-    <div id="impRows"></div>
-  </div>
-</div>
 
 
 
@@ -941,7 +997,7 @@ async function send({ includeVoice = false } = {}) {
   addMsg("user", text);
   agentBuffer = "";
   agentEl = addMsg("agent", "正在提交请求…");
-  $("tip").textContent = "执行记录会显示本次分派与工具调用。";
+  $("tip").textContent = "";
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 130000);
   // 出题这类操作要等 30–60 秒，且平台在工具执行期间不发事件。
@@ -1018,6 +1074,17 @@ async function send({ includeVoice = false } = {}) {
     clearInterval(window.__waitTimer);
     window.__waitTimer = null;
     const completed = runEnded && !runFailed;
+    if (completed && !exercises.length && /讲义|课程资料/.test(text) && /出题|短测|出.{0,6}题|练习题/.test(text)) {
+      const alternate = document.createElement("button");
+      alternate.type = "button";
+      alternate.dataset.workPage = "practice";
+      alternate.className = "more";
+      alternate.textContent = "改用已有知识点出题";
+      const actions = document.createElement("div");
+      actions.className = "panel-actions";
+      actions.append(alternate);
+      agentEl.append(actions);
+    }
     await window.recordConversationTurn?.(activeSession, turnId, text, agentBuffer || agentEl.textContent,
       completed, useLocal ? "local" : "agentarts", { items: exercises });
     sendButton.disabled = false;
@@ -1032,19 +1099,27 @@ function handleBlock(block, query, turnId) {
   if (!data) return;
   let obj; try { obj = JSON.parse(data); } catch (e) { return; }
 
+  const workflow = [...document.querySelectorAll("[data-workflow]")].find(node =>
+    [obj.workflowName, obj.workflowId].includes(node.dataset.workflow));
+  const workflowLabel = workflow?.textContent || "学习智能体";
   if (obj.type === "subagent_started" || obj.type === "subagent_finished") {
-    const workflow = [...document.querySelectorAll("[data-workflow]")].find(node => node.dataset.workflow === obj.workflowName);
     workflow?.setAttribute("data-hit", "");
-    if (workflow) workflow.setAttribute("aria-label", workflow.textContent + "，本次命中");
+    if (workflow) workflow.setAttribute("aria-label", workflowLabel + "，已参与本次回答");
   }
   if (obj.type === "ready") {
-    addStep("run", "开始处理", "runId " + obj.runId);
+    addStep("run", "开始处理", "");
     $("runinfo").innerHTML = '<div class="evi"><b>运行 ID</b> <code>' + escapeHtml(obj.runId) +
       '</code><br><b>会话</b> <code>' + escapeHtml(obj.conversationId) + "</code></div>";
   } else if (obj.type === "subagent_started") {
-    addStep("agent", "交给 " + (obj.workflowName || "子智能体"), "workflow " + (obj.workflowId || ""));
+    addStep("agent", "由「" + workflowLabel + "」处理", "");
+    if (obj.workflowName || obj.workflowId) {
+      const detail = document.createElement("div");
+      detail.className = "evi";
+      detail.textContent = workflowLabel + " · " + [obj.workflowName, obj.workflowId].filter(Boolean).join(" / ");
+      $("runinfo").append(detail);
+    }
   } else if (obj.type === "subagent_finished") {
-    addStep("agent", (obj.workflowName || "子智能体") + " 完成", "");
+    addStep("agent", "「" + workflowLabel + "」处理完成", "");
     // 平台的 End 节点会同时给 message(summary) 和 workflow_end(output)，
     // 直接赋值会得到重复两遍的回复。这里只在"当前为空"或"output 更完整"时才覆盖，
     // 且覆盖前判断是否有包含关系。
@@ -1059,10 +1134,15 @@ function handleBlock(block, query, turnId) {
       }
     }
   } else if (obj.type === "tool_started") {
-    addStep("tool", "调用工具 " + (obj.name || ""), "");
+    addStep("tool", "正在读取资料或计算结果", "");
   } else if (obj.type === "tool_finished") {
-    addStep("tool", "工具完成 " + (obj.name || ""),
-      (obj.latencyMs ? obj.latencyMs + " ms" : "") + (obj.ok === false ? " · 失败" : ""));
+    addStep("tool", obj.ok === false ? "资料或计算未能完成" : "资料读取或计算完成", "");
+    if (obj.name) {
+      const detail = document.createElement("div");
+      detail.className = "evi";
+      detail.textContent = obj.name + (obj.latencyMs ? " · " + obj.latencyMs + " ms" : "");
+      $("runinfo").append(detail);
+    }
   } else if (obj.type === "agent_message") {
     const delta = obj.delta || "";
     // 平台会把同一段回答推送两次（每条 40~60 字）：
@@ -1122,9 +1202,13 @@ function handleBlock(block, query, turnId) {
 async function upload() {
   const file = $("fileInput").files[0];
   if (!file) return;
-  $("tip").textContent = "上传中：解析 " + file.name + " …";
+  const inLecture = !$("lecturePageCourse").closest("[data-screen]").hidden;
+  const status = inLecture ? $("lecturePageStatus") : $("tip");
+  status.textContent = "上传中：解析 " + file.name + " …";
+  if (inLecture) $("lecturePageDocument").replaceChildren();
   $("btnUpload").disabled = true;
   $("libraryUpload").disabled = true;
+  $("lecturePagePick").disabled = true;
   try {
     if (!file.size) throw new Error("文件为空");
     if (file.size > 10 * 1024 * 1024) throw new Error("请把文件压缩或拆分到 10 MB 以内");
@@ -1142,23 +1226,30 @@ async function upload() {
                              mimeType: file.type || "text/plain", sizeBytes: file.size })
     });
     if (d.status === "failed") {
-      $("tip").textContent = "解析失败：" + (d.statusMessage || file.name);
+      status.textContent = "解析失败：" + (d.statusMessage || file.name);
     } else if (d.status === "ready") {
-      $("tip").textContent = "已解析：" + file.name + "（" + (d.chunkCount || 0) + " 个切片）";
+      status.textContent = "已解析：" + file.name + "（" + (d.chunkCount || 0) + " 个切片）";
     } else {
-      $("tip").textContent = "已提交解析：" + file.name;
+      status.textContent = "已提交解析：" + file.name;
     }
     void refreshLibrary();
-    window.showWorkNotice?.($("tip").textContent);
+    if (inLecture && d.documentId) {
+      const detail = document.createElement("button");
+      detail.type = "button";
+      detail.textContent = "查看讲义和确认知识点";
+      detail.onclick = () => void window.Ark.showLectureDocument(d.documentId);
+      $("lecturePageDocument").append(detail);
+    } else window.showWorkNotice?.(status.textContent);
     $("artifactInfo").innerHTML = '<div class="evi"><b>新上传</b> ' + escapeHtml(d.fileName) +
       '<br><code>' + escapeHtml(d.documentId) + "</code></div>";
   } catch (e) {
-    $("tip").textContent = "上传失败：" + e.message;
-    window.showWorkNotice?.($("tip").textContent);
+    status.textContent = "上传失败：" + e.message;
+    if (!inLecture) window.showWorkNotice?.(status.textContent);
   } finally {
     $("fileInput").value = "";
     $("btnUpload").disabled = false;
     $("libraryUpload").disabled = false;
+    $("lecturePagePick").disabled = !$("lecturePageCourse").value;
   }
 }
 
@@ -1317,7 +1408,7 @@ async function attachEvidence(bubble, query) {
   bubble.appendChild(fold);
 }
 
-function renderQuiz(bubble, items, { turnId, result: savedResult } = {}) {
+function renderQuiz(bubble, items, { turnId, result: savedResult, showReplyInline = false } = {}) {
   const card = document.createElement("div");
   card.className = "quiz";
   const picks = {};
@@ -1352,6 +1443,17 @@ function renderQuiz(bubble, items, { turnId, result: savedResult } = {}) {
   submit.disabled = true;
   bar.appendChild(submit);
   card.appendChild(bar);
+  const status = document.createElement("p");
+  status.className = "page-status";
+  status.setAttribute("role", "status");
+  card.appendChild(status);
+
+  function showExplanation(box, reply) {
+    const explanation = document.createElement("div");
+    explanation.className = "quiz-explanation";
+    renderRich(explanation, reply);
+    box.appendChild(explanation);
+  }
 
   function showGrade(result) {
     card.dataset.done = "1";
@@ -1382,6 +1484,7 @@ function renderQuiz(bubble, items, { turnId, result: savedResult } = {}) {
     card.dataset.submitting = "1";
     submit.disabled = true;
     submit.textContent = "判分中…";
+    status.textContent = "";
     const answers = items.map(({ exerciseId }) => ({ exerciseId, answer: picks[exerciseId] }));
     try {
       const resp = await apiFetch("/api/v2/agent/grade", {
@@ -1394,7 +1497,8 @@ function renderQuiz(bubble, items, { turnId, result: savedResult } = {}) {
         throw new Error(result.message || "未完成判分");
       }
       const box = showGrade(result);
-      if (result.reply && chat.contains(bubble)) renderRich(addMsg("agent", ""), result.reply);
+      if (result.reply && showReplyInline) showExplanation(box, result.reply);
+      else if (result.reply && chat.contains(bubble)) renderRich(addMsg("agent", ""), result.reply);
       window.Ark.renderPlanReview(box, result.review);
       window.Ark.showRewards(result.rewards);
       loadProfile();
@@ -1402,7 +1506,7 @@ function renderQuiz(bubble, items, { turnId, result: savedResult } = {}) {
     } catch (e) {
       if (card.dataset.done === "1") return;
       submit.textContent = "提交失败，重试";
-      $("tip").textContent = e.message || "提交失败，请重试。";
+      status.textContent = e.message || "提交失败，请重试。";
       submit.disabled = false;
     } finally {
       delete card.dataset.submitting;
@@ -1412,11 +1516,7 @@ function renderQuiz(bubble, items, { turnId, result: savedResult } = {}) {
   bubble.appendChild(card);
   if (savedResult) {
     const box = showGrade(savedResult);
-    if (savedResult.reply) {
-      const explanation = document.createElement("div");
-      renderRich(explanation, savedResult.reply);
-      box.appendChild(explanation);
-    }
+    if (savedResult.reply) showExplanation(box, savedResult.reply);
   }
 }
 
@@ -1594,6 +1694,8 @@ async function addPoints() {
   $("tip").textContent = "已加入 " + data.added.length + " 个知识点（未评估）；" +
     (data.created.length ? "新建 " + data.created.length + " 个。" : "复用了已有条目。");
   await loadCatalog(); loadProfile();
+  void window.Ark.loadArchivePoints?.();
+  catalogStatus("已加入 " + data.added.length + " 个知识点。");
 }
 
 function openOnboard() {
@@ -1608,9 +1710,16 @@ $("obImportFile").onclick = () => $("obFile").click();
 $("obFile").onchange = async () => {
   const file = $("obFile").files[0];
   if (!file) return;
-  const text = await file.text();
-  $("obPointsText").value = text.split(/\r?\n/).map((s) => s.trim()).filter(Boolean).join("\n");
-  $("obFile").value = "";
+  try {
+    if (file.size > 250000) throw new Error("文件过大，请分批导入。");
+    $("obPointsText").value = await file.text();
+    catalogStatus("已读取文件，可直接修改预览，再点击「加入学习范围」。");
+    $("obPointsText").focus();
+  } catch (error) {
+    catalogStatus(error.message, true);
+  } finally {
+    $("obFile").value = "";
+  }
 };
 $("obClose").onclick = () => hideDialog("onboard");
 
@@ -1619,7 +1728,7 @@ async function renderStudy() {
   try {
     const response = await getJson("/api/v2/workbench/deadlines");
     const deadlines = response.deadlines || [];
-    $("deadlineTotal").textContent = deadlines.filter(row => row.daysLeft != null && row.daysLeft >= 0 && row.daysLeft <= 3).length;
+    $("deadlineTotal").textContent = deadlines.filter(row => !row.completed && row.daysLeft != null && row.daysLeft >= 0 && row.daysLeft <= 3).length;
     window.renderDeadlineRows?.(deadlines);
   } catch (error) {
     $("deadlineTotal").textContent = "—";
@@ -1646,6 +1755,7 @@ $("fileInput").onchange = upload;
 </script>
 <script src="/static/ark-views.js"></script>
 <script src="/static/ark-learning-views.js"></script>
+<script src="/static/ark-topic-practice.js"></script>
 <script src="/static/ark-workbench.js"></script>
 <script src="/static/ark-photo.js"></script>
 <script src="/static/ark-vessel.js"></script>

@@ -39,7 +39,7 @@
       '<li class="ark-rank-row"' + (entry.isYou ? ' data-current-user' : '') + '><span class="ark-rank-place" aria-label="第 ' +
         entry.rank + ' 名">' + entry.rank + '</span>' + avatar(entry) + '<span class="ark-rank-name">' + label(entry) +
         (entry.isYou ? ' <span class="ark-rank-you">你</span>' : '') + '</span>' + coins(entry) + '</li>').join("");
-    meta.textContent = "按可用余额 · " + result.total + " 位";
+    meta.textContent = "按累计获得的方舟币 · " + result.total + " 位";
     status.textContent = result.total ? "" : "当前没有参与排名的账号。";
     paging.hidden = totalPages <= 1;
     $("arkRankPage").textContent = page + " / " + totalPages;

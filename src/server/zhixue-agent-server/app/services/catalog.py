@@ -6,12 +6,13 @@
 * 课程存在 `courses`，key = `{userId}:{courseName}`（与其它集合的隔离口径一致）。
 * 知识点存在全局注册表 `knowledge_points`（跨用户共享词汇），
   但"我的学习范围"是 `profiles.mastery`——两者分开，互不污染。
-* 用户改知识点名 = 改注册表 `name`，别名保留旧名，历史数据仍能解析到同一个 kpId。
+* 用户维护的课程归属和展示名保存在自己的画像，历史数据仍通过同一个 kpId 关联。
 """
 
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import hashlib
 
 
 def _now() -> str:
@@ -25,29 +26,32 @@ def _course_key(user_id: str, name: str) -> str:
 def list_courses(repository, user_id: str) -> list:
     from app.services.ict_context import study_courses
     rows = study_courses(repository, user_id, repository.get('profiles', user_id) or {})
-    points = [row for row in repository.list("knowledge_points") if isinstance(row, dict)]
     by_course = {}
-    for row in points:
-        by_course.setdefault(row.get("course") or "", []).append(row)
+    for point in list_points(repository, user_id):
+        by_course[point["course"]] = by_course.get(point["course"], 0) + 1
     return [{
         "courseName": row.get("courseName"),
         "examDate": row.get("examDate") or "",
-        "pointCount": len(by_course.get(row.get("courseName") or "", [])),
+        "priority": row.get("priority") or "中",
+        "pointCount": by_course.get(row.get("courseName") or "", 0),
     } for row in sorted(rows, key=lambda r: str(r.get("courseName") or ""))]
 
 
 def save_course(repository, user_id: str, name: str, exam_date: str = "",
-                old_name: str = "") -> dict:
+                old_name: str = "", priority: str = "") -> dict:
     name = str(name or "").strip()[:60]
     if not name:
         raise ValueError("课程名不能为空")
     if old_name and old_name != name:
         repository.delete("courses", _course_key(user_id, old_name))
-        for row in repository.list("knowledge_points"):
-            if isinstance(row, dict) and (row.get("course") or "") == old_name:
-                repository.save("knowledge_points", str(row.get("kpId")),
-                                dict(row, course=name))
+        update_point_course(repository, user_id, old_name, name)
     update_course_exam(repository, user_id, name, str(exam_date or "").strip()[:20])
+    if priority in ("高", "中", "低"):
+        key = _course_key(user_id, name)
+        row = repository.get("courses", key)
+        if isinstance(row.get("data"), dict):
+            row["data"]["priority"] = priority
+        repository.save("courses", key, dict(row, priority=priority))
     return {"courseName": name, "examDate": exam_date}
 
 
@@ -70,45 +74,56 @@ def delete_course(repository, user_id: str, name: str) -> bool:
     if not isinstance(repository.get("courses", key), dict):
         return False
     repository.delete("courses", key)
-    for row in repository.list("knowledge_points"):
-        if isinstance(row, dict) and (row.get("course") or "") == name:
-            repository.save("knowledge_points", str(row.get("kpId")),
-                            dict(row, course=""))
+    update_point_course(repository, user_id, name, "")
     return True
 
 
-def list_points(repository, user_id: str, course: str = "") -> list:
-    """按课程列出知识点。
-
-    知识点**必须属于一门课程**：
-    - 指定 course：只返回该课程的条目；
-    - 未指定 course：**只返回"我已在学习范围里"的条目**，
-      而不是把整张全局词汇表倒出来——界面此时提示的是"请先选择课程"，
-      列一堆"未加入"的共享词汇只会让人以为这些是自己的数据。
-    """
+def update_point_course(repository, user_id, old_name, new_name):
     profile = repository.get("profiles", user_id) or {}
-    mine = {str(row.get("knowledgePointId")): row
-            for row in (profile.get("mastery") or []) if isinstance(row, dict)}
+    changed = False
+    for point in profile.get("mastery") or []:
+        if isinstance(point, dict) and point.get("sourceCourse") == old_name:
+            point.update(sourceCourse=new_name, courseConfirmed=True)
+            changed = True
+    for field in ("courseGoals", "courseExams"):
+        values = profile.get(field) or {}
+        if old_name in values:
+            value = values.pop(old_name)
+            if new_name:
+                values[new_name] = value
+            changed = True
+    if profile.get("courseName") == old_name:
+        profile["courseName"] = new_name
+        changed = True
+    if changed:
+        profile.update(profileVersion=int(profile.get("profileVersion") or 0) + 1, updatedAt=_now())
+        repository.save("profiles", user_id, profile)
+
+
+def list_points(repository, user_id: str, course: str = "") -> list:
+    """Course membership comes from the student's profile, not the shared vocabulary."""
+    from app.services.subject_classification import normalized_mastery
+
+    profile = repository.get("profiles", user_id) or {}
+    vocabulary = {str(row.get("kpId")): row for row in repository.list("knowledge_points")
+                  if isinstance(row, dict)}
 
     result = []
-    for row in repository.list("knowledge_points"):
-        if not isinstance(row, dict):
+    for mine_row in normalized_mastery(profile):
+        kp_id = str(mine_row.get("knowledgePointId") or "")
+        if not kp_id:
             continue
-        row_course = row.get("course") or ""
+        row = vocabulary.get(kp_id, {})
+        row_course = mine_row.get("sourceCourse") or ""
         if course and row_course != course:
-            continue
-        kp_id = str(row.get("kpId") or "")
-        mine_row = mine.get(kp_id) or {}
-        if not course and not mine_row:
-            # 没选课程时，不属于我的知识点不展示
             continue
         result.append({
             "kpId": kp_id,
-            "name": row.get("name") or kp_id,
+            "name": mine_row.get("knowledgePointName") or row.get("name") or kp_id,
             "aliases": row.get("aliases") or [],
             "course": row_course,
-            "source": row.get("source") or "declared",
-            "inScope": bool(mine_row),
+            "source": mine_row.get("source") or row.get("source") or "declared",
+            "inScope": True,
             "masteryScore": mine_row.get("masteryScore"),
             "assessed": bool(mine_row.get("assessed")),
         })
@@ -160,14 +175,20 @@ def upsert_points(repository, user_id: str, course: str, names: list) -> dict:
             if not (row.get("course") or "").strip():
                 repository.save("knowledge_points", kp_id,
                                 dict(row, course=course, kpId=kp_id))
-        if kp_id in index:
+        if kp_id in index and index[kp_id].get("sourceCourse") not in ("", None, course):
+            scoped = hashlib.sha256((course + "\0" + kp_id).encode()).hexdigest()[:20]
+            kp_id = "course-point-" + scoped
+        if index.get(kp_id, {}).get("sourceCourse") == course:
             continue
         row = {"knowledgePointId": kp_id,
-               "knowledgePointName": registry.name_of(repository, kp_id, name),
-               "sourceCourse": course,
+               "knowledgePointName": name,
+               "sourceCourse": course, "courseConfirmed": True,
                "masteryScore": 0, "confidence": 0, "lastUpdated": updated_at, "source": "declared",
                "assessed": False, "attempts": 0}
-        mastery.append(row)
+        if kp_id in index:
+            index[kp_id].update(knowledgePointName=name, sourceCourse=course, courseConfirmed=True)
+        else:
+            mastery.append(row)
         index[kp_id] = row
         added.append(row["knowledgePointName"])
 
@@ -192,30 +213,22 @@ def assign_course(repository, user_id: str, kp_id: str, course: str) -> bool:
         return False
     if not isinstance(repository.get("courses", _course_key(user_id, course)), dict):
         save_course(repository, user_id, course)
-    repository.save("knowledge_points", kp_id, dict(row, course=course, kpId=kp_id))
+    upsert_points(repository, user_id, course, [row.get("name") or kp_id])
     return True
 
 
 def rename_point(repository, user_id: str, kp_id: str, new_name: str) -> bool:
-    from app.services import knowledge_registry as registry
-
     new_name = str(new_name or "").strip()[:60]
     if not new_name:
         return False
-    row = registry.get(repository, kp_id)
-    if row is None:
+    profile = repository.get("profiles", user_id) or {}
+    point = next((row for row in profile.get("mastery") or [] if isinstance(row, dict) and
+                  row.get("knowledgePointId") == kp_id), None)
+    if point is None:
         return False
-    old = row.get("name") or ""
-    aliases = list(dict.fromkeys([*(row.get("aliases") or []), old, new_name]))
-    repository.save("knowledge_points", kp_id,
-                    dict(row, name=new_name, aliases=[a for a in aliases if a]))
-    # 画像里的展示名同步更新（ID 不变）
-    profile = repository.get("profiles", user_id)
-    if isinstance(profile, dict):
-        for point in (profile.get("mastery") or []):
-            if isinstance(point, dict) and point.get("knowledgePointId") == kp_id:
-                point["knowledgePointName"] = new_name
-        repository.save("profiles", user_id, profile)
+    point["knowledgePointName"] = new_name
+    profile.update(profileVersion=int(profile.get("profileVersion") or 0) + 1, updatedAt=_now())
+    repository.save("profiles", user_id, profile)
     return True
 
 

@@ -210,7 +210,7 @@ def test_weekly_review_120_minutes_uses_owned_records_when_platform_returns_tool
         {"event": "workflow_start", "data": {"workflow_name": "wf-fallback"}},
         {"event": "message", "content": "我是知学 Mate 学习助手，可以帮你安排学习。"},
     ]),
-    ("Python 列表和元组有什么区别？请给一个例子。", "列表可以修改，元组不可变。例如列表可调用 append。", [
+    ("给个 Python 列表和元组的实际用法。", "列表可以修改，元组不可变。例如列表可调用 append。", [
         {"event": "workflow_start", "data": {"workflow_name": "wf-butler"}},
         {"event": "message", "content": "你已录入 Python 程序设计。"},
         {"event": "workflow_end", "data": {"workflow_name": "wf-butler",
@@ -241,14 +241,34 @@ def test_unusable_cloud_answer_uses_configured_llm_for_an_open_question(cloud, m
 def test_chat_keeps_substantive_cloud_answer_from_other_workflows(cloud, monkeypatch):
     from app.agent import chat_llm
 
-    answer = "列表可以修改，元组创建后不能修改。"
+    answer = "你已有一门课程：Python 程序设计。"
     cloud.config["TEST_FAKE_CLIENT"].events = [
         {"event": "workflow_start", "data": {"workflow_name": "wf-butler"}},
         {"event": "message", "content": answer}, {"event": "done"},
     ]
     monkeypatch.setattr(chat_llm, "_call_llm", lambda *args, **kwargs: "其他回答")
-    response = cloud.test_client().post("/api/v2/agent/chat", json={"message": "Python 列表和元组有什么区别？"})
+    response = cloud.test_client().post("/api/v2/agent/chat", json={"message": "我有哪些课程？"})
     assert parse_sse(response.get_data(as_text=True))[-1]["output"] == answer
+
+
+def test_clear_knowledge_question_reaches_text_model_before_learning_secretary(cloud, monkeypatch):
+    from app.agent import chat_llm
+
+    fake = cloud.config["TEST_FAKE_CLIENT"]
+    fake.events = [
+        {"event": "workflow_start", "data": {"workflow_name": "wf-butler"}},
+        {"event": "message", "content": "这个属于课程知识答疑，不在我的能力范围内。我只帮你盯进度。"},
+        {"event": "done"},
+    ]
+    monkeypatch.setattr(chat_llm, "llm_ready", lambda: True)
+    monkeypatch.setattr(chat_llm, "_call_llm", lambda *args, **kwargs: "列表可变，元组不可变。")
+    response = cloud.test_client().post("/api/v2/agent/chat", json={
+        "message": "Python 列表和元组有什么区别？请给一个简单例子。", "sessionId": "direct-model-qa",
+    }, buffered=True)
+    events = parse_sse(response.get_data(as_text=True))
+    assert events[0]["mode"] == "llm"
+    assert events[-1]["output"] == "列表可变，元组不可变。" and events[-1]["source"] == "llm"
+    assert not fake.calls
 
 
 def test_cloud_quiz_history_keeps_only_current_run_questions_and_saved_grade(cloud, monkeypatch):

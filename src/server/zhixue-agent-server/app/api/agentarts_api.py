@@ -58,6 +58,8 @@ _PRODUCT_QUESTION = re.compile(r"^(?:你好|您好|嗨|哈喽|hi|hey|hello)[。.
                                r"^[你您](?:是谁|叫什么|能(?:帮我)?做什么|有什么功能)|"
                                r"(?:知学|舟管家|小知|工作台|这个(?:应用|平台)).{0,8}(?:怎么用|如何使用)", re.I)
 _ACCOUNT_REQUEST = re.compile(r"我的(?:课程|课表|作业|成绩|错题|资料|学习|计划|进度|掌握度|记录)|"
+                               r"我(?:已)?(?:有|录入|上传|添加).{0,8}(?:课程|课表|讲义|资料|错题)|"
+                               r"(?:依据|按照|根据|用).{0,12}(?:讲义|教材|上传的文件|课程资料)|"
                                r"(?:我有哪些|我哪里薄弱|上次做|刚才做|这次做得怎么样|我错了)|"
                                r"(?:近期|最近|今天|明天|这周|本周).{0,10}(?:作业|考试|截止|课表)|"
                                r"(?:出题|出.{0,4}道题|生成.{0,4}练习题|布置作业|批改|判分|短测|安排复习)|"
@@ -65,9 +67,11 @@ _ACCOUNT_REQUEST = re.compile(r"我的(?:课程|课表|作业|成绩|错题|资�
                                r"(?:课程|课表|截止|作业|资料|错题|计划|知识点|任务|时长|时间|日程)")
 _UNUSABLE_OPEN_REPLY = re.compile(r"请[你您]提供相关的信息|想从哪一件开始|INTERNAL_ERROR|"
                                    r"TOOL_UNAVAILABLE|VALIDATION_ERROR|"
-                                   r"超出(?:了)?我的(?:能力|职责|服务)范围|"
+                                   r"(?:超出(?:了)?|不在)我的(?:能力|职责|服务)范围|"
                                    r"我只(?:管|负责|能处理).{0,15}(?:学习安排|复习规划|学习计划)|"
                                    r"(?:不做|无法提供)(?:具体的?)?(?:语法|知识点|概念)讲解", re.I)
+_DIRECT_KNOWLEDGE = re.compile(r"什么是|是什么|有什么区别|有何区别|为什么|如何理解|怎么理解|"
+                               r"讲解|解释|原理|\b(?:what is|what are|why|explain|compare)\b", re.I)
 
 
 def _answer_open_question(repo, owner, chat_session_id, message):
@@ -357,17 +361,19 @@ def agent_chat():
     if planning_active:
         planning["course"] = course_name or inferred_course
     open_question = not (planning_active or _PRODUCT_QUESTION.search(message) or _ACCOUNT_REQUEST.search(message))
+    from app.agent import chat_llm
+
+    direct_model = bool(open_question and _DIRECT_KNOWLEDGE.search(message) and chat_llm.llm_ready())
     client = _cli()
     ready_error = None
-    try:
-        client.ensure_ready()
-    except AgentArtsError as error:
-        from app.agent import chat_llm
-
-        if not (planning_active or (open_question and chat_llm.llm_ready())):
-            return _error(502, "AGENTARTS_UNAVAILABLE", str(error),
-                          details={"status": error.status, "hint": error.hint}, fallback=False)
-        ready_error = error
+    if not direct_model:
+        try:
+            client.ensure_ready()
+        except AgentArtsError as error:
+            if not (planning_active or (open_question and chat_llm.llm_ready())):
+                return _error(502, "AGENTARTS_UNAVAILABLE", str(error),
+                              details={"status": error.status, "hint": error.hint}, fallback=False)
+            ready_error = error
 
     run = store.start_run(_repository, conversation_id=session["conversationId"], user_id=user_id,
                           chat_session_id=chat_session_id, agent_id=config.agent_id,
@@ -379,7 +385,7 @@ def agent_chat():
     fields = _controller_fields("student_question", run["sessionRef"], courseName=course_name or inferred_course)
     if minutes is not None:
         fields["availableMinutes"] = minutes
-    stream = client.run_agent(session["conversationId"], query, fields) if ready_error is None else ()
+    stream = client.run_agent(session["conversationId"], query, fields) if not direct_model and ready_error is None else ()
 
     def generate():
         index = 0
@@ -393,6 +399,7 @@ def agent_chat():
         fallback_workflow = False
         rejected_open_output = False
         source = "agentarts"
+        model_reply = ""
 
         yield _sse({
             "type": "ready",
@@ -400,13 +407,19 @@ def agent_chat():
             "conversationId": session["conversationId"],
             "agentId": config.agent_id,
             "agentVersion": config.agent_version,
-            "mode": config.mode,
+            "mode": "llm" if direct_model else config.mode,
             "createdAt": datetime.now(timezone.utc).isoformat(),
         }, index)
         index += 1
 
         try:
-            for platform_event in stream:
+            active_stream = stream
+            if direct_model:
+                model_reply = _answer_open_question(_repository, user_id, chat_session_id, message)
+                if not model_reply:
+                    client.ensure_ready()
+                    active_stream = client.run_agent(session["conversationId"], query, fields)
+            for platform_event in active_stream:
                 platform_id = platform_id or _platform_run_id(platform_event)
                 event = normalize(platform_event)
                 kind = event.get("type")
@@ -504,9 +517,11 @@ def agent_chat():
         if output and not planning_active and not unusable_open_reply and (not existing or existing in output):
             reply_parts[:] = [output]
 
-        resolved = None
+        resolved = model_reply or None
         response_status = None
-        if planning_active:
+        if model_reply:
+            source = "llm"
+        elif planning_active:
             from app.services.chat_planning import review_plan
 
             source = "study_records"
@@ -520,7 +535,7 @@ def agent_chat():
                 resolved = preview["reply"]
                 response_status = preview["status"]
         elif open_question and (unusable_open_reply or failure or not "".join(reply_parts).strip()):
-            resolved = _answer_open_question(_repository, user_id, chat_session_id, message)
+            resolved = None if direct_model else _answer_open_question(_repository, user_id, chat_session_id, message)
             if resolved:
                 source = "llm"
             else:

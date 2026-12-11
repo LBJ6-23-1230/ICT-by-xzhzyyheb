@@ -1183,7 +1183,7 @@ function handleBlock(block, query, turnId) {
     }
     const answerSource = { study_records: "根据学习记录排期", llm: "文本模型回答" }[obj.source];
     addStep("run", "运行结束", answerSource || (localReply ? "本地能力指引" : ""));
-    renderRich(agentEl, dedupeRepeat(agentBuffer));
+    renderRich(agentEl, answerSource ? agentBuffer : dedupeRepeat(agentBuffer));
     if (localReply) {
       const tag = document.createElement("span");
       tag.className = "badge local-tag";

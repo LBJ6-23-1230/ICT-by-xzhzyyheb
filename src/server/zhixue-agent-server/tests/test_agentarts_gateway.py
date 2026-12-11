@@ -195,6 +195,7 @@ def test_weekly_review_120_minutes_uses_owned_records_when_platform_returns_tool
     events = send("120分钟")
     final = events[-1]["output"]
     assert "本周" in final and "120分钟" in final and "二叉树后序遍历" in final
+    assert "。\n已安排" in final and "。\n1. 二叉树后序遍历" in final
     assert "另一账号" not in final and "INTERNAL_ERROR" not in str(events) and "taskId" not in final
     assert any(event.get("workflowName") == "wf-planner" for event in events)
     assert events[-1]["source"] == "study_records" and events[-1]["status"] == "ready"
@@ -208,6 +209,12 @@ def test_weekly_review_120_minutes_uses_owned_records_when_platform_returns_tool
     ("推荐三本概率论入门书", "可以从《概率论与数理统计》《概率导论》和《概率论基础》开始。", [
         {"event": "workflow_start", "data": {"workflow_name": "wf-fallback"}},
         {"event": "message", "content": "我是知学 Mate 学习助手，可以帮你安排学习。"},
+    ]),
+    ("Python 列表和元组有什么区别？请给一个例子。", "列表可以修改，元组不可变。例如列表可调用 append。", [
+        {"event": "workflow_start", "data": {"workflow_name": "wf-butler"}},
+        {"event": "message", "content": "你已录入 Python 程序设计。"},
+        {"event": "workflow_end", "data": {"workflow_name": "wf-butler",
+         "output": "这个问题超出我的能力范围（我只管你的学习安排，不做语法讲解）。"}},
     ]),
 ])
 def test_unusable_cloud_answer_uses_configured_llm_for_an_open_question(cloud, monkeypatch, question, answer, workflow_events):
@@ -228,7 +235,7 @@ def test_unusable_cloud_answer_uses_configured_llm_for_an_open_question(cloud, m
     events = parse_sse(response.get_data(as_text=True))
     assert events[-1]["output"] == answer
     assert events[-1]["source"] == "llm"
-    assert "我是知学 Mate" not in str(events)
+    assert "我是知学 Mate" not in str(events) and "超出我的能力范围" not in str(events)
 
 
 def test_chat_keeps_substantive_cloud_answer_from_other_workflows(cloud, monkeypatch):

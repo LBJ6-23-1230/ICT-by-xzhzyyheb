@@ -64,7 +64,10 @@ _ACCOUNT_REQUEST = re.compile(r"我的(?:课程|课表|作业|成绩|错题|资�
                                r"(?:导入|添加|删除|上传|保存|修改|登记|设置).{0,10}"
                                r"(?:课程|课表|截止|作业|资料|错题|计划|知识点|任务|时长|时间|日程)")
 _UNUSABLE_OPEN_REPLY = re.compile(r"请[你您]提供相关的信息|想从哪一件开始|INTERNAL_ERROR|"
-                                   r"TOOL_UNAVAILABLE|VALIDATION_ERROR", re.I)
+                                   r"TOOL_UNAVAILABLE|VALIDATION_ERROR|"
+                                   r"超出(?:了)?我的(?:能力|职责|服务)范围|"
+                                   r"我只(?:管|负责|能处理).{0,15}(?:学习安排|复习规划|学习计划)|"
+                                   r"(?:不做|无法提供)(?:具体的?)?(?:语法|知识点|概念)讲解", re.I)
 
 
 def _answer_open_question(repo, owner, chat_session_id, message):
@@ -388,6 +391,7 @@ def agent_chat():
         failure = {"message": str(ready_error)} if ready_error else None
         platform_id = ""
         fallback_workflow = False
+        rejected_open_output = False
         source = "agentarts"
 
         yield _sse({
@@ -422,9 +426,13 @@ def agent_chat():
                         event = {key: value for key, value in event.items() if key not in ("output", "rawEvent")}
                     if kind == "raw":
                         continue
-                if open_question and kind in ("agent_message", "run_summary") and _UNUSABLE_OPEN_REPLY.search(
-                        event.get("delta") or event.get("text") or ""):
-                    continue
+                if open_question and kind in ("agent_message", "run_summary", "subagent_finished"):
+                    value = event.get("delta") or event.get("text") or event.get("output") or ""
+                    if _UNUSABLE_OPEN_REPLY.search(value):
+                        rejected_open_output = True
+                        if kind != "subagent_finished":
+                            continue
+                        event = {key: field for key, field in event.items() if key not in ("output", "rawEvent")}
                 if kind == "tool_started":
                     omit = {"sessionRef", "plan", "planText"} if planning_active else {"sessionRef"}
                     event["arguments"] = {key: value for key, value in event["arguments"].items() if key not in omit}
@@ -491,7 +499,8 @@ def agent_chat():
         output = (terminal or {}).get("output") or next(
             (item["output"] for item in reversed(collected) if item.get("output")), "")
         existing = "".join(reply_parts).strip()
-        unusable_open_reply = open_question and (fallback_workflow or _UNUSABLE_OPEN_REPLY.search(output))
+        unusable_open_reply = open_question and (fallback_workflow or _UNUSABLE_OPEN_REPLY.search(output)
+                                                 or (rejected_open_output and not output))
         if output and not planning_active and not unusable_open_reply and (not existing or existing in output):
             reply_parts[:] = [output]
 
@@ -510,7 +519,7 @@ def agent_chat():
                                       course=planning["course"], period=planning.get("period", ""))
                 resolved = preview["reply"]
                 response_status = preview["status"]
-        elif open_question and (fallback_workflow or failure or not "".join(reply_parts).strip()):
+        elif open_question and (unusable_open_reply or failure or not "".join(reply_parts).strip()):
             resolved = _answer_open_question(_repository, user_id, chat_session_id, message)
             if resolved:
                 source = "llm"
@@ -538,7 +547,7 @@ def agent_chat():
             yield _sse(failure_event, index)
             index += 1
 
-        reply = _dedupe_reply("".join(reply_parts).strip())
+        reply = resolved or _dedupe_reply("".join(reply_parts).strip())
         completed = bool(resolved) or (failure is None and terminal is not None)
         tail = {"type": "run_finished", "incomplete": terminal is None and not resolved}
         if source != "agentarts":

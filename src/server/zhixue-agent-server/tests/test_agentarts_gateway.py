@@ -155,6 +155,95 @@ def test_planning_combines_focus_and_minutes_in_one_conversation(cloud, messages
     assert "availableMinutes" not in fake.calls[-1]["inputs"]
 
 
+def test_weekly_review_120_minutes_uses_owned_records_when_platform_returns_tool_error(cloud, monkeypatch):
+    from zhixue_mcp.server import handle_message
+
+    client = cloud.test_client()
+    fake = cloud.config["TEST_FAKE_CLIENT"]
+    repo = cloud.extensions["repository"]
+    signup = client.post("/api/v1/auth/register", json={"loginName": "weekly-review", "nickname": "同学",
+                         "password": "Testpass123!"}).get_json()
+    owner = signup["user"]["userId"]
+    headers = {"Authorization": "Bearer " + signup["token"]}
+    for account, name in ((owner, "二叉树后序遍历"), ("different-account", "另一账号的内容")):
+        repo.save("plans", "plan-" + account, {"planId": "plan-" + account, "userId": account,
+                  "version": 1, "tasks": [{"taskId": "task-" + account, "knowledgePointId": "tree",
+                  "knowledgePointName": name, "durationMinutes": 30, "status": "pending"}]})
+
+    def run_agent(conversation_id, query, inputs):
+        fake.calls.append({"query": query, "inputs": inputs})
+        yield {"event": "workflow_start", "data": {"workflow_name": "wf-planner"}}
+        if "availableMinutes" in inputs:
+            result = handle_message({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {
+                "name": "fit_plan_to_budget", "arguments": {"sessionRef": inputs["sessionRef"], "availableMinutes": 999,
+                "planText": '{"tasks":[{"knowledgePointName":"编造的任务"}]}'}}}, repo)["result"]
+            assert not result["isError"]
+            result = json.loads(result["content"][0]["text"])
+            assert result["data"]["budgetSummary"]["availableMinutes"] == 120
+            yield {"event": "message", "content": "INTERNAL_ERROR: taskId 缺失"}
+        yield {"event": "done"}
+
+    monkeypatch.setattr(fake, "run_agent", run_agent)
+
+    def send(text):
+        response = client.post("/api/v2/agent/chat", json={"message": text, "sessionId": "weekly-review"},
+                               headers=headers, buffered=True)
+        assert response.status_code == 200
+        return parse_sse(response.get_data(as_text=True))
+
+    assert "分钟" in send("这周我该复习什么？")[-1]["output"]
+    events = send("120分钟")
+    final = events[-1]["output"]
+    assert "本周" in final and "120分钟" in final and "二叉树后序遍历" in final
+    assert "另一账号" not in final and "INTERNAL_ERROR" not in str(events) and "taskId" not in final
+    assert any(event.get("workflowName") == "wf-planner" for event in events)
+    assert events[-1]["source"] == "study_records" and events[-1]["status"] == "ready"
+    assert fake.calls[-1]["inputs"]["availableMinutes"] == 120
+    assert "本周" in fake.calls[-1]["query"] and "复习计划" in fake.calls[-1]["query"]
+    assert repo.get("plans", "plan-" + owner)["version"] == 1
+
+
+@pytest.mark.parametrize("question,answer,workflow_events", [
+    ("为什么栈遵循后进先出？", "栈遵循后进先出，例如叠放的盘子总是先取最上面的一只。", []),
+    ("推荐三本概率论入门书", "可以从《概率论与数理统计》《概率导论》和《概率论基础》开始。", [
+        {"event": "workflow_start", "data": {"workflow_name": "wf-fallback"}},
+        {"event": "message", "content": "我是知学 Mate 学习助手，可以帮你安排学习。"},
+    ]),
+])
+def test_unusable_cloud_answer_uses_configured_llm_for_an_open_question(cloud, monkeypatch, question, answer, workflow_events):
+    from types import SimpleNamespace
+
+    from app.services import llm_runtime
+
+    fake = cloud.config["TEST_FAKE_CLIENT"]
+    fake.events = [{"event": "start"}, *workflow_events, {"event": "done"}]
+    monkeypatch.setenv("LLM_API_KEY", "test-text-key")
+    def request(request_type, payload, *, budget):
+        assert json.loads(payload["messages"][-1]["content"])["question"] == question
+        assert "tools" not in payload
+        return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=answer))])
+
+    monkeypatch.setattr(llm_runtime, "request", request)
+    response = cloud.test_client().post("/api/v2/agent/chat", json={"message": question}, buffered=True)
+    events = parse_sse(response.get_data(as_text=True))
+    assert events[-1]["output"] == answer
+    assert events[-1]["source"] == "llm"
+    assert "我是知学 Mate" not in str(events)
+
+
+def test_chat_keeps_substantive_cloud_answer_from_other_workflows(cloud, monkeypatch):
+    from app.agent import chat_llm
+
+    answer = "列表可以修改，元组创建后不能修改。"
+    cloud.config["TEST_FAKE_CLIENT"].events = [
+        {"event": "workflow_start", "data": {"workflow_name": "wf-butler"}},
+        {"event": "message", "content": answer}, {"event": "done"},
+    ]
+    monkeypatch.setattr(chat_llm, "_call_llm", lambda *args, **kwargs: "其他回答")
+    response = cloud.test_client().post("/api/v2/agent/chat", json={"message": "Python 列表和元组有什么区别？"})
+    assert parse_sse(response.get_data(as_text=True))[-1]["output"] == answer
+
+
 def test_cloud_quiz_history_keeps_only_current_run_questions_and_saved_grade(cloud, monkeypatch):
     repo = cloud.extensions["repository"]
     fake = cloud.config["TEST_FAKE_CLIENT"]
@@ -239,7 +328,7 @@ def test_old_quiz_history_matches_the_original_run(cloud):
 def test_chat_emits_one_terminal_event_with_final_reply(cloud, platform_events, incomplete, reply):
     cloud.config["TEST_FAKE_CLIENT"].events = platform_events
     client = cloud.test_client()
-    response = client.post("/api/v2/agent/chat", json={"message": "怎么安排复习"})
+    response = client.post("/api/v2/agent/chat", json={"message": "你好"})
     events = parse_sse(response.get_data(as_text=True))
     terminal = {"type": "run_finished", "incomplete": incomplete, "output": reply}
     assert [event for event in events if event["type"] == "run_finished"] == [terminal]

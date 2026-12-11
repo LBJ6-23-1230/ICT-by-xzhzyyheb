@@ -220,6 +220,7 @@
       if (fresh) input.value = "";
       showResult(result);
       if (result.status === "saved") {
+        ark.suggestCourses(result.recommendCourses, true);
         const refreshes = [loadCatalog(), window.loadPlan?.()];
         if (!$("arkScene").closest("[data-screen]").hidden) refreshes.push(ark.loadArk?.());
         const refreshed = await Promise.allSettled(refreshes);

@@ -130,7 +130,7 @@
       list.innerHTML = points.map(point => '<li><button type="button" data-practice-course="' + escapeHtml(archiveCourse) +
         '" data-practice-point="' + escapeHtml(point.kpId) + '"><span>' + escapeHtml(point.name) + '</span><small>' +
         (point.assessed ? Math.round(point.masteryScore) + "% 掌握" : "待练习") + '</small></button></li>').join("") ||
-        '<li class="empty">' + (archiveCourse ? "本课程没有知识点，可导入或在下方生成推荐。" : "请选择课程。") + '</li>';
+        '<li class="empty">' + (archiveCourse ? "本课程没有知识点，可导入或在上方生成推荐。" : "请选择课程。") + '</li>';
     }
     selector.onchange = showPoints;
     showPoints();

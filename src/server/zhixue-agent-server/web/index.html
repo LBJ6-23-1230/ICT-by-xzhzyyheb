@@ -469,18 +469,18 @@
           <div class="body" id="study"></div>
         </section>
         <section class="panel archive-wide">
-          <div class="panel-header"><h2>点选知识点练习</h2><button type="button" data-import="points">导入知识点</button></div>
-          <div class="body" id="archivePoints"></div>
-        </section>
-        <section class="panel archive-wide">
           <div class="panel-header"><h2>推荐知识点</h2></div>
           <div class="body">
             <form class="inline-form" id="recommendForm">
               <label>目标课程<select id="recommendCourse" required><option value="">选择课程</option></select></label>
-              <button type="submit">生成推荐</button>
+              <button type="submit" disabled>生成推荐</button>
             </form>
             <div id="recommendResult" class="page-status" aria-live="polite"></div>
           </div>
+        </section>
+        <section class="panel archive-wide">
+          <div class="panel-header"><h2>点选知识点练习</h2><button type="button" data-import="points">导入知识点</button></div>
+          <div class="body" id="archivePoints"></div>
         </section>
       </div>
     </section>
@@ -808,16 +808,16 @@
     <h3 id="obTitle">课程与知识点</h3>
     <div class="empty" style="margin-bottom:10px">
       课程可手动创建，也可从课表导入；知识点可批量粘贴或从文件导入。
-      所有条目都能改名或删除——学习范围以你填的为准。
     </div>
 
     <div class="row" style="border:none;padding:0 0 10px;gap:6px">
-      <input id="obCourse" placeholder="输入课程名称" aria-label="课程名称" />
+      <input id="obCourse" maxlength="60" placeholder="输入课程名称" aria-label="课程名称" />
       <input id="obExam" placeholder="考试日期 YYYY-MM-DD（可空）" aria-label="考试日期（可空）" style="width:200px" />
       <button class="primary" id="obAddCourse">添加课程</button>
     </div>
     <p id="catalogStatus" class="catalog-status" role="status"></p>
     <div id="obCourses" class="fold" style="display:block"></div>
+    <div id="obRecommendation" class="page-status" aria-live="polite" hidden></div>
 
     <div style="margin-top:14px">
       <b style="font-size:13px">知识点（每行一个）</b>
@@ -1181,7 +1181,8 @@ function handleBlock(block, query, turnId) {
       renderRich(agentEl, [agentBuffer, "连接提前结束，请重试。"].filter(Boolean).join("\n\n"));
       return;
     }
-    addStep("run", "运行结束", localReply ? "本地能力指引" : "");
+    const answerSource = { study_records: "根据学习记录排期", llm: "文本模型回答" }[obj.source];
+    addStep("run", "运行结束", answerSource || (localReply ? "本地能力指引" : ""));
     renderRich(agentEl, dedupeRepeat(agentBuffer));
     if (localReply) {
       const tag = document.createElement("span");
@@ -1523,13 +1524,17 @@ function renderQuiz(bubble, items, { turnId, result: savedResult, showReplyInlin
 // ------------------------------------------------------------------ 课程 / 知识点管理
 // 课程：可创建、可改名、可删除，也能用课表导入（见「课程表」按钮）。
 // 知识点：可批量粘贴、可从文件导入、可改名、可移出学习范围。
-// 数据来源是"用户声明"，不是我们预置——这决定了答辩时怎么讲。
 let catalogState = { courses: [], points: [], unassigned: [], course: "" };
+let catalogRequest = 0;
 
 async function loadCatalog() {
+  const ticket = ++catalogRequest;
+  const owner = window.workbenchToken();
+  window.Ark.renderOnboardRecommendation();
   const query = catalogState.course ? "?course=" + encodeURIComponent(catalogState.course) : "";
   const data = await getJson("/api/v2/agent/catalog" + query);
-  if (query !== (catalogState.course ? "?course=" + encodeURIComponent(catalogState.course) : "")) return;
+  if (ticket !== catalogRequest || owner !== window.workbenchToken() ||
+      query !== (catalogState.course ? "?course=" + encodeURIComponent(catalogState.course) : "")) return;
   catalogState.courses = data.courses || [];
   catalogState.points = data.points || [];
   catalogState.unassigned = data.unassigned || [];
@@ -1572,7 +1577,13 @@ function renderCourses() {
     el.onclick = () => catalogAction(el, async () => {
       const previous = catalogState.course;
       catalogState.course = el.dataset.pick;
-      try { await loadCatalog(); } catch (e) { catalogState.course = previous; throw e; }
+      try { await loadCatalog(); } catch (e) {
+        if (catalogState.course === el.dataset.pick) {
+          catalogState.course = previous;
+          window.Ark.renderOnboardRecommendation();
+        }
+        throw e;
+      }
     });
   });
   box.querySelectorAll("[data-rename-course]").forEach((el) => {
@@ -1580,11 +1591,12 @@ function renderCourses() {
       const oldName = el.dataset.renameCourse;
       const name = prompt("新的课程名：", oldName);
       if (!name || name === oldName) return;
-      await getJson("/api/v2/agent/courses", {
+      const result = await getJson("/api/v2/agent/courses", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ courseName: name, oldName }),
       });
-      if (catalogState.course === oldName) catalogState.course = name;
+      if (catalogState.course === oldName) catalogState.course = result.course.courseName;
+      if (oldName !== result.course.courseName) window.Ark.suggestCourses(result.recommendCourses, true);
       await loadCatalog(); renderStudy();
     });
   });
@@ -1672,8 +1684,9 @@ async function addCourse() {
     body: JSON.stringify({ courseName: name, examDate: $("obExam").value.trim() }),
   });
   window.Ark.showRewards(result.rewards);
-  catalogState.course = name;
+  catalogState.course = result.course.courseName;
   $("obCourse").value = ""; $("obExam").value = "";
+  window.Ark.suggestCourses(result.recommendCourses, true);
   await loadCatalog();
   renderStudy();
 }

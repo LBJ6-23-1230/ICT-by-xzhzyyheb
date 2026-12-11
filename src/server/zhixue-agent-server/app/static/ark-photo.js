@@ -32,13 +32,12 @@
     $("wrongPhotoOutcome").hidden = true;
     $("photoSaveStatus").textContent = "";
   }
-  function openPhoto(choose = false) {
+  function openPhoto() {
     ark.showPage("photo", $("btnPhoto"));
     $("reviewCourses").replaceChildren(...ark.courses().map(course => new Option(course.courseName)));
-    if (choose) input.click();
   }
   ark.openPhoto = openPhoto;
-  $("btnPhoto").onclick = $("pagePhoto").onclick = () => openPhoto(true);
+  $("btnPhoto").onclick = $("pagePhoto").onclick = openPhoto;
   $("openWrongFromPhoto").onclick = () => ark.showPage("wrong", $("wrongChip"));
   pick.onclick = () => input.click();
   stem.addEventListener("input", updateActions);

@@ -268,7 +268,7 @@ def _advance(repo, owner, state, approval=None):
     repo.delete(DRAFTS, owner)
     message = f"已{'新建' if not current else '更新'}「{course_name}」。"
     return _reply("saved", message, state, course={"courseName": course_name, "examDate": exam_date},
-                  rewards=[reward] if reward else [])
+                  rewards=[reward] if reward else [], recommendCourses=[] if current else [course_name])
 
 
 def submit(repository, owner, message, ask_agentarts):

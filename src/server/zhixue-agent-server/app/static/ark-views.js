@@ -336,11 +336,18 @@
   function syncCourses(items) {
     courses = items;
     window.Ark.syncLectureOptions?.(courses);
-    const pick = $("recommendCourse");
-    const last = pick.value;
-    pick.replaceChildren(new Option("选择课程", ""));
-    courses.forEach(row => pick.add(new Option(row.courseName, row.courseName)));
-    pick.value = courses.some(row => row.courseName === last) ? last : courses.length === 1 ? courses[0].courseName : "";
+    syncRecommendationOwner();
+    const known = new Set(courses.map(row => row.courseName));
+    for (const course of recommendationDrafts.keys()) {
+      if (!known.has(course)) recommendationDrafts.delete(course);
+    }
+    const last = preferredRecommendation || recommendationCourse.value;
+    preferredRecommendation = "";
+    recommendationCourse.replaceChildren(new Option("选择课程", ""), ...courses.map(row =>
+      new Option(recommendationLabel(row.courseName), row.courseName)));
+    recommendationCourse.value = known.has(last) ? last : courses.length === 1 ? courses[0].courseName : "";
+    renderCourseRecommendation();
+    renderOnboardRecommendation();
     $("courseRows").innerHTML = ordered(courses, row => daysUntil(row.examDate)).map(({ row, tag }) =>
       '<article class="archive-row"><div><h3>' + escapeHtml(row.courseName) + '</h3><p class="src">' +
       escapeHtml(row.examDate ? "考试 " + row.examDate : "考试日期待填写") + ' · ' + escapeHtml(row.pointCount) +
@@ -358,8 +365,12 @@
       escapeHtml(course.examDate?.slice(0, 10)) + '"></label><label class="field-label">优先级<select name="priority">' +
       priorities(course.priority || "中") + '</select></label><button class="primary" type="submit">保存课程</button><div class="page-status" role="status"></div></form>',
       async data => {
-        await http("/api/v2/agent/courses", "POST", { ...data, oldName: name });
+        const saved = await http("/api/v2/agent/courses", "POST", { ...data, oldName: name });
         closeModal();
+        if (saved.course.courseName !== name) {
+          if (catalogState.course === name) catalogState.course = saved.course.courseName;
+          suggestCourses(saved.recommendCourses, true);
+        }
         await loadCatalog();
         showNotice("课程已更新。");
       });
@@ -411,38 +422,187 @@
   };
   $("manageCourses").onclick = openOnboard;
 
-  $("recommendForm").onsubmit = async event => {
-    event.preventDefault();
-    const button = event.currentTarget.querySelector("button");
-    const output = $("recommendResult");
-    const course = $("recommendCourse").value;
-    button.disabled = true;
-    output.textContent = "正在生成推荐…";
-    try {
-      const data = await http("/api/v2/workbench/recommend-points", "POST", { courseName: course });
-      output.innerHTML = '<p class="src">' + (data.usedMaterials ? "根据本课程讲义生成 · 请核对后加入" : "按课程名称生成 · 请核对后加入") +
-        '</p><div>' + data.points.map(point => '<label class="field-label"><span><input type="checkbox" value="' +
-          escapeHtml(point) + '" checked style="width:auto"> ' + escapeHtml(point) + '</span></label>').join("") +
-        '</div><button type="button" class="primary" id="acceptPoints">加入选中的知识点</button>';
-      $("acceptPoints").onclick = async event => {
-        const names = [...output.querySelectorAll("input:checked")].map(input => input.value);
-        if (!names.length) return;
-        event.currentTarget.disabled = true;
-        try {
-          await http("/api/v2/agent/points", "POST", { courseName: course, names });
-          await loadCatalog();
-          void loadProfile();
-          void window.Ark.loadArchivePoints?.();
-          output.textContent = "已加入 " + course + " 的学习范围。";
-        } catch (error) {
-          output.textContent = error.message;
-        }
-      };
-    } catch (error) {
-      output.textContent = error.message;
-    } finally {
-      button.disabled = false;
+  const recommendationCourse = $("recommendCourse");
+  const recommendationButton = $("recommendForm").querySelector("button");
+  const recommendationDrafts = new Map();
+  const recommendationBatchSize = 8;
+  let recommendationOwner = window.workbenchToken();
+  let autoRecommending = false;
+  let preferredRecommendation = "";
+
+  function syncRecommendationOwner() {
+    const owner = window.workbenchToken();
+    if (owner !== recommendationOwner) {
+      recommendationDrafts.clear();
+      preferredRecommendation = "";
+      recommendationOwner = owner;
     }
+    return owner;
+  }
+
+  function recommendationLabel(course) {
+    const draft = recommendationDrafts.get(course);
+    if (draft?.pending) return course + " · 生成中";
+    return draft?.points?.length ? course + " · " + draft.points.length + " 条推荐" : course;
+  }
+
+  function renderCourseRecommendation() {
+    const course = recommendationCourse.value;
+    const draft = recommendationDrafts.get(course);
+    recommendationButton.disabled = !course || !!(draft?.pending || draft?.saving);
+    recommendationButton.textContent = draft?.points?.length ? "重新生成" : "生成推荐";
+    renderRecommendation($("recommendResult"), course, false);
+  }
+
+  function renderOnboardRecommendation() {
+    renderRecommendation($("obRecommendation"), catalogState.course, true);
+  }
+
+  function updateRecommendation(course) {
+    const option = [...recommendationCourse.options].find(option => option.value === course);
+    if (option) option.textContent = recommendationLabel(course);
+    if (recommendationCourse.value === course) renderCourseRecommendation();
+    if (catalogState.course === course) renderOnboardRecommendation();
+  }
+
+  function renderRecommendation(host, course, inDialog) {
+    const draft = recommendationDrafts.get(course);
+    if (inDialog) host.hidden = !draft;
+    host.replaceChildren();
+    if (!draft) return;
+    if (draft.pending) {
+      host.textContent = "正在为「" + course + "」生成知识点推荐…";
+      return;
+    }
+    const points = draft.points || [];
+    if (!points.length) {
+      host.innerHTML = '<p>' + escapeHtml(draft.message) + '</p>' + (inDialog && draft.error ?
+        '<button type="button">重试推荐</button>' : "");
+      const retry = host.querySelector("button");
+      if (retry) retry.onclick = () => generateRecommendation(course);
+      return;
+    }
+    const source = draft.usedMaterials ? "参考课程讲义" : "按课程名称生成";
+    host.innerHTML = '<p class="src">' + escapeHtml(course + " · " + source + " · 核对后勾选要练习的知识点") +
+      '</p><div>' + points.map(point => '<label class="field-label"><span><input type="checkbox" value="' +
+        escapeHtml(point) + '"' + (draft.selected.has(point) ? ' checked' : '') +
+        (draft.saving ? ' disabled' : '') + ' style="width:auto"> ' + escapeHtml(point) + '</span></label>').join("") +
+      '</div><button type="button" class="primary"' + (draft.saving || !draft.selected.size ? ' disabled' : '') +
+      '>加入选中的知识点</button>' + (draft.message ? '<p>' + escapeHtml(draft.message) + '</p>' : '');
+    const accept = host.querySelector("button");
+    host.querySelectorAll("input").forEach(input => {
+      input.onchange = () => {
+        if (input.checked) draft.selected.add(input.value);
+        else draft.selected.delete(input.value);
+        accept.disabled = !draft.selected.size;
+        if (inDialog && recommendationCourse.value === course) renderCourseRecommendation();
+        if (!inDialog && catalogState.course === course) renderOnboardRecommendation();
+      };
+    });
+    accept.onclick = () => acceptRecommendations(course, draft);
+  }
+
+  async function acceptRecommendations(course, draft) {
+    const owner = syncRecommendationOwner();
+    if (recommendationDrafts.get(course) !== draft || draft.saving || !draft.selected.size) return;
+    const names = [...draft.selected];
+    draft.saving = true;
+    draft.message = "正在加入学习范围…";
+    updateRecommendation(course);
+    try {
+      const saved = await http("/api/v2/agent/points", "POST", { courseName: course, names, requireCourse: true });
+      if (owner !== window.workbenchToken() || recommendationDrafts.get(course) !== draft) return;
+      draft.points = draft.points.filter(point => !draft.selected.has(point));
+      draft.selected.clear();
+      draft.message = saved.added.length ? "已为「" + course + "」加入 " + saved.added.length + " 个知识点，可用于练习。" :
+        "所选知识点已在「" + course + "」的学习范围内。";
+      void loadCatalog().catch(error => showNotice(error.message));
+      void loadProfile();
+      void window.Ark.loadArchivePoints?.();
+    } catch (error) {
+      draft.message = error.message;
+    } finally {
+      draft.saving = false;
+      if (owner === window.workbenchToken() && recommendationDrafts.get(course) === draft) updateRecommendation(course);
+    }
+  }
+
+  async function fetchRecommendations(entries, batch) {
+    const owner = syncRecommendationOwner();
+    const names = entries.map(([course]) => course);
+    let results;
+    let message = "本次未得到可用的推荐知识点，请重试。";
+    try {
+      const payload = batch ? { courses: names } : { courseName: names[0] };
+      const data = await http("/api/v2/workbench/recommend-points", "POST", payload);
+      results = new Map((batch ? data.recommendations : [{ ...data, courseName: names[0] }])
+        .map(row => [row.courseName, row]));
+    } catch (error) {
+      message = error.message;
+    }
+    if (owner !== window.workbenchToken()) return;
+    for (const [course, draft] of entries) {
+      if (recommendationDrafts.get(course) !== draft) continue;
+      const result = results?.get(course);
+      const points = result?.points || [];
+      Object.assign(draft, { pending: false, points, selected: new Set(points), usedMaterials: result?.usedMaterials,
+        error: !points.length, message: points.length ? "" : result?.error || message });
+      updateRecommendation(course);
+    }
+    return results ? "" : message;
+  }
+
+  async function runAutomaticRecommendations() {
+    if (autoRecommending) return;
+    autoRecommending = true;
+    try {
+      const owner = syncRecommendationOwner();
+      while (owner === window.workbenchToken()) {
+        const queued = [...recommendationDrafts].filter(([, draft]) => draft.queued);
+        if (!queued.length) break;
+        const entries = queued.slice(0, recommendationBatchSize);
+        entries.forEach(([, draft]) => { draft.queued = false; });
+        const error = await fetchRecommendations(entries, true);
+        if (!error || owner !== window.workbenchToken()) continue;
+        for (const [course, draft] of recommendationDrafts) {
+          if (!draft.queued) continue;
+          Object.assign(draft, { queued: false, pending: false, error: true, message: error });
+          updateRecommendation(course);
+        }
+      }
+    } finally {
+      autoRecommending = false;
+      if ([...recommendationDrafts.values()].some(draft => draft.queued)) void runAutomaticRecommendations();
+    }
+  }
+
+  function suggestCourses(names = [], select = false) {
+    syncRecommendationOwner();
+    if (select && names.length) {
+      preferredRecommendation = names[0];
+      if ([...recommendationCourse.options].some(option => option.value === names[0])) recommendationCourse.value = names[0];
+    }
+    for (const course of names) {
+      if (!recommendationDrafts.has(course)) recommendationDrafts.set(course, { pending: true, queued: true });
+      updateRecommendation(course);
+    }
+    void runAutomaticRecommendations();
+  }
+
+  function generateRecommendation(course) {
+    syncRecommendationOwner();
+    const current = recommendationDrafts.get(course);
+    if (!course || current?.pending || current?.saving) return;
+    const draft = { pending: true };
+    recommendationDrafts.set(course, draft);
+    updateRecommendation(course);
+    void fetchRecommendations([[course, draft]], false);
+  }
+
+  recommendationCourse.onchange = renderCourseRecommendation;
+  $("recommendForm").onsubmit = event => {
+    event.preventDefault();
+    generateRecommendation(recommendationCourse.value);
   };
 
   let importKind = "";
@@ -590,6 +750,7 @@
     const courseName = $("impCourse").value;
     if (kind === "points" && !courseName) return reportImport("请先选择已录入的课程。", true);
     const ticket = importTicket;
+    const owner = window.workbenchToken();
     $("impSave").disabled = true;
     $("impReview").inert = true;
     $("impPreview").disabled = true;
@@ -598,14 +759,23 @@
       const payload = kind === "schedule" ? { courses: rows } : kind === "points" ?
         { courseName, names: rows.map(row => row.name) } : { items: rows };
       const data = await http("/api/v2/agent/" + kind, "POST", payload);
+      if (owner !== window.workbenchToken()) return;
       const summary = kind === "points" ? "“" + courseName + "”已加入 " + data.added.length + " 个新知识点。" :
         "已导入 " + data.saved + " 条" + (kind === "schedule" ? "课程" : "截止事项") + "。";
       const message = [summary, window.Ark.rewardText(data.rewards)].filter(Boolean).join(" ");
+      const reviewRecommendations = kind === "schedule" && data.recommendCourses?.length &&
+        ticket === importTicket && active === "import";
       if (ticket === importTicket) {
         invalidateImport();
         $("impText").value = $("impFile").value = "";
         reportImport(message);
         if (active === "import") window.scrollTo(0, 0);
+      }
+      if (kind === "schedule") suggestCourses(data.recommendCourses, reviewRecommendations);
+      if (reviewRecommendations) {
+        showPage("courses");
+        showNotice(message);
+        return;
       }
       if (kind === "deadlines") {
         void renderStudy();
@@ -736,7 +906,7 @@
 
   const skillGroups = [
     ["添加内容", [
-      ["image", "添加图片", "可以上传一张错题图片。识别后，你可以先校对题干，再查看解析。", "打开错题识别", () => window.Ark.openPhoto(true)],
+      ["image", "添加图片", "可以上传一张错题图片。识别后，你可以先校对题干，再查看解析。", "打开错题识别", () => window.Ark.openPhoto()],
       ["file", "添加文件", "可以把讲义导入课程知识库，后续按资料检索和出题。", "选择讲义文件", () => window.Ark.chooseLecture()]
     ]],
     ["学习功能", [
@@ -830,6 +1000,7 @@
 
   window.Ark = {
     showPage, showNotice, http, notice, syncCourses, courses: () => courses, bindModal, showChatPrompt, working,
+    suggestCourses, renderOnboardRecommendation,
     selectNavigationAction: button => selectNavigation(button, "true"),
     openPlanSettings: () => openAgent("planner"),
   };

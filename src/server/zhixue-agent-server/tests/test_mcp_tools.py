@@ -143,15 +143,42 @@ def test_mastery_update_applies_documented_rule(repo):
 
 
 def test_budget_tool_defers_overflow(repo):
-    plan = {"planId": "p", "version": 1, "tasks": [
-        {"taskId": "t1", "knowledgePointId": "a", "durationMinutes": 30, "status": "pending"},
-        {"taskId": "t2", "knowledgePointId": "b", "durationMinutes": 30, "status": "pending"},
-    ]}
+    plan = repo.get("plans", "plan-1")
+    plan["tasks"].append({"taskId": "t2", "knowledgePointId": "b",
+                          "durationMinutes": 30, "status": "pending"})
+    repo.save("plans", "plan-1", plan)
     result = call(repo, "fit_plan_to_budget", sessionRef=SESSION_REF,
-                  plan=plan, availableMinutes=30)
+                  availableMinutes=30)
     assert result["ok"] is True
     assert len(result["data"]["plan"]["tasks"]) == 1
     assert len(result["data"]["plan"]["unscheduledTasks"]) == 1
+
+
+def test_budget_tool_ignores_model_plan_without_task_ids(repo):
+    repo.save("plans", "another-account", {"planId": "another-account", "userId": "other",
+        "version": 9, "tasks": [{"taskId": "foreign", "knowledgePointId": "secret",
+                                  "durationMinutes": 60, "status": "pending"}]})
+    result = call(repo, "fit_plan_to_budget", sessionRef=SESSION_REF, availableMinutes=120,
+                  planText='{"planId":"another-account","tasks":[{"knowledgePointName":"编造的任务"}]}')
+    assert result["ok"] is True
+    assert [task["taskId"] for task in result["data"]["plan"]["tasks"]] == ["t1"]
+    assert result["data"]["budgetSummary"]["availableMinutes"] == 120
+    assert repo.get("plans", "plan-1")["version"] == 1
+
+
+def test_budget_tool_normalizes_legacy_recorded_tasks_without_inventing_duration(repo):
+    plan = repo.get("plans", "plan-1")
+    plan["tasks"] = [
+        {"knowledgePointId": "tree", "title": "树", "durationMinutes": "30"},
+        {"taskId": "unknown-time", "title": "未知时长", "baseDurationMinutes": "invalid"},
+        {"taskId": "obsolete", "title": "已完成的任务", "durationMinutes": 20, "status": "done"},
+    ]
+    repo.save("plans", "plan-1", plan)
+    result = call(repo, "fit_plan_to_budget", sessionRef=SESSION_REF, availableMinutes=30)["data"]
+    assert [(row["taskId"], row["durationMinutes"], row["status"]) for row in result["plan"]["tasks"]] == [
+        ("task-tree", 30, "pending")]
+    assert [row["taskId"] for row in result["plan"]["unscheduledTasks"]] == ["unknown-time"]
+    assert "任务时长未明确" in result["plan"]["unscheduledTasks"][0]["deferredReason"]
 
 
 def test_unknown_tool_returns_not_found(repo):

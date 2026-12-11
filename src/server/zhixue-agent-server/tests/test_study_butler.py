@@ -58,6 +58,7 @@ def test_one_sentence_saves_course_exam_and_reward_once(workspace):
     saved = request(client, headers, message=message)
     assert saved["status"] == "saved"
     assert saved["course"] == {"courseName": "数据结构", "examDate": "2027-01-12"}
+    assert saved["recommendCourses"] == ["数据结构"]
     assert saved["rewards"][0]["coins"] == 2
     assert request(client, headers, message=message)["status"] == "unchanged"
     assert courses(client, headers) == {"数据结构": "2027-01-12"}
@@ -91,6 +92,7 @@ def test_disambiguation_keeps_request_and_confirms_overwrite(workspace):
     saved = request(client, headers, draftId=confirm["draft"]["id"], decision="confirm")
     assert saved["course"]["examDate"] == "2026-12-16"
     assert saved["rewards"] == []
+    assert saved["recommendCourses"] == []
     assert repo.get("courses", f"{owner}:高等数学（上）")["priority"] == "高"
 
 

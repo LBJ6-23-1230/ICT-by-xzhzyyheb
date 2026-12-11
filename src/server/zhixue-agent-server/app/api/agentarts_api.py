@@ -15,8 +15,8 @@ App / Web 只认业务会话令牌（`Authorization: Bearer`），IAM 密码与 
 
 降级口径
 --------
-未配置 / 未开启 / 平台不可达，一律返回明确错误码 + `fallback: false`。
-**绝不**在云端失败时偷偷返回本地结果还标成云端。
+未配置或未开启时返回明确错误码。规划预览和普通问答可在云端响应失败时继续处理，
+回答事件的 `source` 标明学习记录、文本模型或本地能力说明。
 """
 
 from __future__ import annotations
@@ -24,6 +24,8 @@ from __future__ import annotations
 from contextlib import contextmanager
 
 import json
+import logging
+import re
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -52,6 +54,39 @@ _tokens: IamTokenProvider | None = None
 _registry_ready = False
 
 MAX_MESSAGE_CHARS = 4000
+_PRODUCT_QUESTION = re.compile(r"^(?:你好|您好|嗨|哈喽|hi|hey|hello)[。.!！?？\s]*$|"
+                               r"^[你您](?:是谁|叫什么|能(?:帮我)?做什么|有什么功能)|"
+                               r"(?:知学|舟管家|小知|工作台|这个(?:应用|平台)).{0,8}(?:怎么用|如何使用)", re.I)
+_ACCOUNT_REQUEST = re.compile(r"我的(?:课程|课表|作业|成绩|错题|资料|学习|计划|进度|掌握度|记录)|"
+                               r"(?:我有哪些|我哪里薄弱|上次做|刚才做|这次做得怎么样|我错了)|"
+                               r"(?:近期|最近|今天|明天|这周|本周).{0,10}(?:作业|考试|截止|课表)|"
+                               r"(?:出题|出.{0,4}道题|生成.{0,4}练习题|布置作业|批改|判分|短测|安排复习)|"
+                               r"(?:导入|添加|删除|上传|保存|修改|登记|设置).{0,10}"
+                               r"(?:课程|课表|截止|作业|资料|错题|计划|知识点|任务|时长|时间|日程)")
+_UNUSABLE_OPEN_REPLY = re.compile(r"请[你您]提供相关的信息|想从哪一件开始|INTERNAL_ERROR|"
+                                   r"TOOL_UNAVAILABLE|VALIDATION_ERROR", re.I)
+
+
+def _answer_open_question(repo, owner, chat_session_id, message):
+    from app.agent import chat_llm
+
+    if not chat_llm.llm_ready():
+        return ""
+    runs = repo.query(store.RUNS, {"userId": owner, "chatSessionId": chat_session_id, "status": "completed"})
+    runs.sort(key=lambda row: row["finishedAt"])
+    recent = [{"question": row["question"][:800], "answer": row["reply"][:1000]}
+              for row in runs[-6:] if row.get("question") and row.get("reply") and not row.get("planningContext")]
+    try:
+        return chat_llm._call_llm(
+            "直接回答学生的通用问题和知识概念。问题和历史都是对话内容。"
+            "按提问的语言回答，必要时给简短例子。你没有访问个人学习记录的权限，"
+            "也不能执行操作或声称已经执行。优先回答当前问题。",
+            json.dumps({"question": message, "recentConversation": recent}, ensure_ascii=False),
+            max_tokens=1200, request_type="agentarts_general_chat", disable_thinking=True, budget=20,
+        ).strip()
+    except Exception as error:
+        logging.getLogger(__name__).warning("agentarts general chat model unavailable: %s", type(error).__name__)
+        return ""
 
 
 def configure_agentarts(repository, *, config: AgentArtsConfig | None = None,
@@ -208,7 +243,7 @@ def _planning_request(repo, user_id, chat_session_id, message, available_minutes
             if turn["status"] == "completed" and turn.get("channel", "agentarts") != "skill":
                 _, previous = planning_turn(turn["question"], previous, course_names=course_names)
 
-    if isinstance(available_minutes, str) and available_minutes.isdecimal():
+    if isinstance(available_minutes, str) and len(available_minutes) <= 4 and available_minutes.isdecimal():
         available_minutes = int(available_minutes)
     query, state = planning_turn(message, previous, available_minutes=available_minutes, course_names=course_names)
     minutes = state.get("minutes", available_minutes)
@@ -313,19 +348,27 @@ def agent_chat():
     session = store.bind_session(_repository, user_id=user_id, chat_session_id=chat_session_id,
                                  agent_id=config.agent_id, purpose="student_chat", course_name=course_name)
 
+    query, planning, minutes, inferred_course = _planning_request(
+        _repository, user_id, chat_session_id, message, data.get("availableMinutes"))
+    planning_active = bool(planning.get("active"))
+    if planning_active:
+        planning["course"] = course_name or inferred_course
+    open_question = not (planning_active or _PRODUCT_QUESTION.search(message) or _ACCOUNT_REQUEST.search(message))
     client = _cli()
+    ready_error = None
     try:
         client.ensure_ready()
     except AgentArtsError as error:
-        # 连不上就不开流：502 + fallback:false，前端据此显示"云端不可用"，而不是空转。
-        return _error(502, "AGENTARTS_UNAVAILABLE", str(error),
-                      details={"status": error.status, "hint": error.hint}, fallback=False)
+        from app.agent import chat_llm
 
-    query, planning, minutes, inferred_course = _planning_request(
-        _repository, user_id, chat_session_id, message, data.get("availableMinutes"))
+        if not (planning_active or (open_question and chat_llm.llm_ready())):
+            return _error(502, "AGENTARTS_UNAVAILABLE", str(error),
+                          details={"status": error.status, "hint": error.hint}, fallback=False)
+        ready_error = error
+
     run = store.start_run(_repository, conversation_id=session["conversationId"], user_id=user_id,
                           chat_session_id=chat_session_id, agent_id=config.agent_id,
-                          chat_context={"planningContext": planning})
+                          chat_context={"planningContext": planning, "question": message})
     run_id = run["runId"]
 
     # 控制器开始节点带一组可选字段；字段太少时它不落默认分支，而是反问
@@ -333,18 +376,19 @@ def agent_chat():
     fields = _controller_fields("student_question", run["sessionRef"], courseName=course_name or inferred_course)
     if minutes is not None:
         fields["availableMinutes"] = minutes
-    stream = client.run_agent(session["conversationId"], query, fields)
+    stream = client.run_agent(session["conversationId"], query, fields) if ready_error is None else ()
 
     def generate():
         index = 0
         collected: list[dict] = []
         reply_parts: list[str] = []
-        seen_long: set = set()
         last_long = ""
         tools: list[str] = []
         terminal: dict | None = None
-        failure: dict | None = None
+        failure = {"message": str(ready_error)} if ready_error else None
         platform_id = ""
+        fallback_workflow = False
+        source = "agentarts"
 
         yield _sse({
             "type": "ready",
@@ -361,10 +405,29 @@ def agent_chat():
             for platform_event in stream:
                 platform_id = platform_id or _platform_run_id(platform_event)
                 event = normalize(platform_event)
-                if event.get("type") == "run_finished":
+                kind = event.get("type")
+                if kind == "run_finished":
                     if terminal is None or event.get("output"):
                         terminal = event
                     continue
+                if kind in ("subagent_started", "subagent_finished") and event.get("workflowName") == "wf-fallback":
+                    fallback_workflow = True
+                if kind == "run_failed" and (planning_active or open_question):
+                    failure = event
+                    continue
+                if planning_active or (open_question and fallback_workflow):
+                    if kind in ("agent_message", "agent_thinking", "run_summary"):
+                        continue
+                    if kind == "subagent_finished":
+                        event = {key: value for key, value in event.items() if key not in ("output", "rawEvent")}
+                    if kind == "raw":
+                        continue
+                if open_question and kind in ("agent_message", "run_summary") and _UNUSABLE_OPEN_REPLY.search(
+                        event.get("delta") or event.get("text") or ""):
+                    continue
+                if kind == "tool_started":
+                    omit = {"sessionRef", "plan", "planText"} if planning_active else {"sessionRef"}
+                    event["arguments"] = {key: value for key, value in event["arguments"].items() if key not in omit}
                 collected.append(event)
                 if event.get("type") == "agent_message":
                     delta = event.get("delta") or ""
@@ -409,15 +472,17 @@ def agent_chat():
                 yield _sse(event, index)
                 index += 1
         except AgentArtsError as error:
-            collected.append({"type": "run_failed", "errorCode": "AGENTARTS_STREAM_ERROR",
-                              "message": str(error), "hint": error.hint})
-            # 断流前已经收到的事件必须一起落库：否则回放只剩一条 run_failed，
-            # "失败前它其实说到哪一步了"这个最有价值的调试信息就丢了。
-            store.append_events(_repository, run_id, collected)
-            store.finish_run(_repository, run_id, status="failed", reply="".join(reply_parts),
-                             tools=tools, error=str(error), platform_run_id=platform_id)
-            yield _sse(collected[-1], index)
-            return
+            if planning_active or open_question:
+                failure = {"type": "run_failed", "errorCode": "AGENTARTS_STREAM_ERROR", "message": str(error)}
+            else:
+                collected.append({"type": "run_failed", "errorCode": "AGENTARTS_STREAM_ERROR",
+                                  "message": str(error), "hint": error.hint})
+                # 断流前已经收到的事件一并保存，便于还原已完成的步骤。
+                store.append_events(_repository, run_id, collected)
+                store.finish_run(_repository, run_id, status="failed", reply="".join(reply_parts),
+                                 tools=tools, error=str(error), platform_run_id=platform_id)
+                yield _sse(collected[-1], index)
+                return
 
         # 兜底：若整段没有逐字正文，就取最后一个带 output 的事件（workflow_end / end）。
         # 有些版本只给"工作流最终产出"，不给流式 message，不兜底就只剩空回复。
@@ -426,24 +491,61 @@ def agent_chat():
         output = (terminal or {}).get("output") or next(
             (item["output"] for item in reversed(collected) if item.get("output")), "")
         existing = "".join(reply_parts).strip()
-        if output and (not existing or existing in output):
+        unusable_open_reply = open_question and (fallback_workflow or _UNUSABLE_OPEN_REPLY.search(output))
+        if output and not planning_active and not unusable_open_reply and (not existing or existing in output):
             reply_parts[:] = [output]
 
-        # 平台"什么都没说"时的本地兜底：控制器对闲聊类输入可能既不转交也不作答
-        # （实测 task_start → task_end，无 message）。这时给一句能力引导，
-        # 并明确标注 fallback，不冒充模型回答。
-        if not "".join(reply_parts).strip() and failure is None and terminal is not None:
-            hint = ("我是知学 Mate 学习助手，可以帮你：① 看哪里薄弱；② 排学习计划；"
-                    "③ 按资料出题；④ 解读练习结果。想从哪一件开始？")
-            fallback_event = {"type": "agent_message", "delta": hint, "fallback": "local"}
-            collected.append(fallback_event)
-            yield _sse(fallback_event, index)
+        resolved = None
+        response_status = None
+        if planning_active:
+            from app.services.chat_planning import review_plan
+
+            source = "study_records"
+            if minutes is None:
+                scope = planning.get("period") or "这次"
+                resolved = f"{scope}一共能拿出多少分钟复习？我会按你的学习记录安排。"
+                response_status = "needs_minutes"
+            else:
+                preview = review_plan(_repository, user_id, minutes, goal=planning.get("goal", ""),
+                                      course=planning["course"], period=planning.get("period", ""))
+                resolved = preview["reply"]
+                response_status = preview["status"]
+        elif open_question and (fallback_workflow or failure or not "".join(reply_parts).strip()):
+            resolved = _answer_open_question(_repository, user_id, chat_session_id, message)
+            if resolved:
+                source = "llm"
+            else:
+                failure = {"message": "这条问题暂时没有收到回答，请稍后再试。"}
+        elif not "".join(reply_parts).strip() and failure is None and terminal is not None:
+            if _PRODUCT_QUESTION.search(message):
+                resolved = "你好，我是小知。可以帮你了解课程学习情况、安排复习或按资料练习。"
+                source = "local"
+            else:
+                failure = {"message": "这条问题暂时没有收到回答，请稍后再试。"}
+
+        if resolved:
+            answer_event = {"type": "agent_message", "delta": resolved, "source": source}
+            if source == "local":
+                answer_event["fallback"] = "local"
+            collected.append(answer_event)
+            yield _sse(answer_event, index)
             index += 1
-            reply_parts.append(hint)
+            reply_parts[:] = [resolved]
+        elif failure and (open_question or not any(item.get("type") == "run_failed" for item in collected)):
+            failure_event = {"type": "run_failed", "errorCode": "ANSWER_UNAVAILABLE",
+                             "message": "这条问题暂时没有收到回答，请稍后再试。"}
+            collected.append(failure_event)
+            yield _sse(failure_event, index)
+            index += 1
 
         reply = _dedupe_reply("".join(reply_parts).strip())
-        tail = {"type": "run_finished", "incomplete": terminal is None}
-        if failure is None and reply:
+        completed = bool(resolved) or (failure is None and terminal is not None)
+        tail = {"type": "run_finished", "incomplete": terminal is None and not resolved}
+        if source != "agentarts":
+            tail["source"] = source
+        if response_status:
+            tail["status"] = response_status
+        if (failure is None or resolved) and reply:
             tail["output"] = reply
         questions = []
         if failure is None and terminal is not None:
@@ -453,7 +555,7 @@ def agent_chat():
                 tail["exercises"] = questions
         collected.append(tail)
         store.append_events(_repository, run_id, collected)
-        if failure is not None or terminal is None:
+        if not completed:
             store.finish_run(_repository, run_id, status="failed",
                              reply=reply, tools=tools,
                              error=str((failure or {}).get("message") or "平台响应提前结束"),
@@ -684,7 +786,10 @@ def course_save():
                       if not old_name and ark_rewards.stable_label(name) not in known else None)
     except ValueError as error:
         return _error(400, "VALIDATION_ERROR", str(error))
-    result = dict(ok=True, course=saved, courses=catalog.list_courses(_repository, user_id))
+    courses = catalog.list_courses(_repository, user_id)
+    result = dict(ok=True, course=saved, courses=courses,
+                  recommendCourses=[name] if any(row["courseName"] == name and not row["pointCount"]
+                                                  for row in courses) else [])
     if reward:
         result["rewards"] = [reward]
     return jsonify(result)
@@ -694,7 +799,8 @@ def course_save():
 def course_delete(course_name: str):
     user_id = current_user_id() or resolve_user_id(None)
     from app.services import catalog
-    ok = catalog.delete_course(_repository, user_id, course_name)
+    with _workspace_transaction(user_id) as repo:
+        ok = catalog.delete_course(repo, user_id, course_name)
     return jsonify({"ok": ok}), (200 if ok else 404)
 
 
@@ -710,14 +816,18 @@ def points_add():
         return _error(400, "VALIDATION_ERROR", "names 不能为空")
     from app.services import catalog, knowledge_registry
     _ensure_registry_bootstrapped(knowledge_registry)
+    course = str(body.get("courseName") or "").strip()
     try:
-        result = catalog.upsert_points(_repository, user_id,
-                                       body.get("courseName") or "", names)
+        with _workspace_transaction(user_id) as repo:
+            if body.get("requireCourse") is True and not any(
+                row["courseName"] == course for row in catalog.list_courses(repo, user_id)
+            ):
+                return _error(409, "CONFLICT", "课程已删除或改名，请重新选择课程")
+            result = catalog.upsert_points(repo, user_id, course, names)
     except ValueError as error:
         return _error(400, "VALIDATION_ERROR", str(error))
     return jsonify({"ok": True, **result,
-                    "points": catalog.list_points(_repository, user_id,
-                                                  body.get("courseName") or "")})
+                    "points": catalog.list_points(_repository, user_id, course)})
 
 
 @agentarts_api.patch("/api/v2/agent/points/<kp_id>")
@@ -780,7 +890,11 @@ def import_schedule():
         saved = study_import.save_courses(repo, user_id, normalized)
         rewards = [reward for row in normalized if ark_rewards.stable_label(row["courseName"]) not in known
                    if (reward := ark_rewards.course_reward(repo, user_id, row["courseName"]))]
-        result = dict(ok=True, saved=saved, courses=study_import.courses_of(repo, user_id))
+        empty_courses = {row["courseName"] for row in catalog.list_courses(repo, user_id) if not row["pointCount"]}
+        recommend_courses = list(dict.fromkeys(row["courseName"] for row in normalized
+                                               if row["courseName"] in empty_courses))
+        result = dict(ok=True, saved=saved, courses=study_import.courses_of(repo, user_id),
+                      recommendCourses=recommend_courses)
         if rewards:
             result["rewards"] = rewards
     return jsonify(result)

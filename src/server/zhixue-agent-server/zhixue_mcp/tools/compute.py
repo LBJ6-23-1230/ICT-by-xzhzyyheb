@@ -60,26 +60,18 @@ def fit_plan_to_budget(arguments: dict, ctx) -> dict:
     if error:
         return error
 
-    plan = arguments.get("plan")
-    if not isinstance(plan, dict):
-        # 允许直接传 JSON 文本（工作流节点之间传的通常是文本，且模型常带 ```json 围栏）。
-        plan = parse_json_arg(arguments.get("planText"), dict)
-        if isinstance(plan, dict) and isinstance(plan.get("data"), dict):
-            plan = plan["data"].get("plan") or plan
-    if not isinstance(plan, dict):
-        return envelope.fail(envelope.VALIDATION_ERROR, "plan 必须是计划对象（或 planText 传 JSON 文本）")
-    minutes = arguments.get("availableMinutes")
-    if isinstance(minutes, str) and minutes.strip().isdigit():
-        minutes = int(minutes.strip())
-    if isinstance(minutes, bool) or not isinstance(minutes, int):
-        return envelope.fail(envelope.VALIDATION_ERROR, "availableMinutes 必须是 0~1440 的整数")
-    point = str(arguments.get("prioritizePoint") or "").strip() or None
+    from app.services.chat_planning import review_plan
 
-    # 直接复用已过测的裁剪规则：整任务排入 / 排不下就进 unscheduledTasks，
-    # 不做"拆半"这种会破坏用户预期的事。
-    result = modules().budget.fit_plan_to_budget(plan, minutes, point)
-    return envelope.ok({"plan": result.get("plan"), "changed": bool(result.get("changed")),
-                        "budgetSummary": (result.get("plan") or {}).get("budgetSummary")})
+    # Old workflows still send planText. Tasks and chat constraints come from the server.
+    planning = actor.get("planningContext") or {}
+    minutes = planning.get("minutes") if planning.get("active") else arguments.get("availableMinutes")
+    if type(minutes) is not int or not 0 <= minutes <= 1440:
+        return envelope.fail(envelope.VALIDATION_ERROR, "请先确认可用的学习时间。")
+    result = review_plan(ctx.repository, actor["userId"], minutes,
+                         goal=planning.get("goal", ""), course=planning.get("course", ""),
+                         period=planning.get("period", ""),
+                         prioritize_point=None if planning else arguments.get("prioritizePoint"))
+    return envelope.ok(result)
 
 
 def grade_exercise(arguments: dict, ctx) -> dict:

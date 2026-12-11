@@ -57,7 +57,7 @@ def schedule_deferred_task(old_plan: dict, task_id: str) -> dict:
     return plan
 
 
-def fit_plan_to_budget(old_plan: dict, available_minutes: int, prioritize_point=None) -> dict:
+def fit_plan_to_budget(old_plan: dict, available_minutes: int, prioritize_point=None, *, allocate_extra=True) -> dict:
     if isinstance(available_minutes, bool) or not isinstance(available_minutes, int) or not 0 <= available_minutes <= 1440:
         raise ValueError("available_minutes must be an integer between 0 and 1440")
     candidates = {}
@@ -113,12 +113,13 @@ def fit_plan_to_budget(old_plan: dict, available_minutes: int, prioritize_point=
             deferred.append(task)
     mode = 'under_budget' if available_minutes < base_total else 'exact_budget'
     allocation_reason = ''
-    if available_minutes > base_total and scheduled and not deferred:
+    if available_minutes > base_total and scheduled and not deferred and allocate_extra:
         from app.tools.surplus_budget import allocate
         remaining, mode, allocation_reason = allocate(scheduled, remaining, old_plan.get('budgetSummary'))
     elif available_minutes > base_total:
         mode = 'surplus_fallback'
-        allocation_reason = '没有可分配的有效任务，剩余时间保留未分配'
+        allocation_reason = ('没有可分配的有效任务，剩余时间保留未分配' if allocate_extra
+                             else '剩余时间保留未分配')
     if mode in ('under_budget', 'exact_budget'):
         for task in scheduled + deferred:
             task.pop('extraMinutes', None)

@@ -72,13 +72,12 @@ TOOL_SPECS = [
     ToolSpec(
         name="fit_plan_to_budget",
         title="按可用时间裁剪计划",
-        description=("用户说了'只有 N 分钟'时必须调用。整任务排入，排不下的进入 "
-                     "unscheduledTasks 并带原因，不拆分任务。返回新计划与预算汇总。"
-                     "plan 可传对象，也可用 planText 传 JSON 文本。"),
+        description=("用户确认可用时间后调用。基于当前账号的任务和知识点返回规划预览、"
+                     "预算汇总和可直接展示的 reply。已确认的对话时长以服务端为准。"),
         properties={
             "sessionRef": SESSION_REF,
-            "plan": {"type": "object", "description": "待裁剪的计划对象（含 tasks）"},
-            "planText": {"type": "string", "description": "计划的 JSON 文本，与 plan 二选一"},
+            "plan": {"type": "object", "description": "旧工作流兼容参数，服务端使用当前账号的学习记录"},
+            "planText": {"type": "string", "description": "旧工作流兼容参数，可省略"},
             "availableMinutes": {"type": "integer", "description": "可用分钟数 0~1440"},
             "prioritizePoint": {"type": "string", "description": "优先保留的知识点 ID，可省略"},
         },

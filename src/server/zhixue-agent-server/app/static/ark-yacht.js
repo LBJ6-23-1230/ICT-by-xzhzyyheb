@@ -447,6 +447,18 @@
     const context = canvas.getContext("2d");
     const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
     let parts = yacht({});
+    let look = {}, model = null, requestedModel = false;
+    // Accessories with distinct geometry keep the original renderer until equivalent
+    // meshes exist; purchases and previews must not silently show the wrong shape.
+    const supportsModel = () => !["hull", "lamp", "flag", "sails"].some(slot => look[slot]);
+    function prepareModel() {
+      if (!visible || requestedModel || !supportsModel()) return;
+      requestedModel = true;
+      import("./ark-model/renderer.js").then(module => module.createRenderer()).then(renderer => {
+        model = renderer;
+        update();
+      }).catch(() => { /* The existing renderer remains usable on any load/WebGL failure. */ });
+    }
     let yaw = startYaw, pitch = startPitch, frame = 0, anchor = null;
     let sailing = false, visible = true, startedAt = 0;
     let fit = null;
@@ -539,6 +551,18 @@
           }
         }
       }
+      if (model && supportsModel()) {
+        try {
+          if (model.render(look, {width,height,dpr,scale,centerX,centerY,ca,sa,cp,sp,bob,roll}, context)) {
+            canvas.dataset.renderer = "model";
+            if (animated) update();
+            return;
+          }
+        } catch {
+          model = null;
+        }
+      }
+      canvas.dataset.renderer = "canvas";
       const { vertices, projectedX, projectedY, projectedDepth, renderables } = parts;
       const depthX = sr*sp-cr*sa*cp, depthY = cr*sp+sr*sa*cp, depthZ = ca*cp;
       const depthOffset = (bob-1.58)*sp;
@@ -633,7 +657,7 @@
     reducedMotion.addEventListener("change",update);
     updateView();
     return {
-      show(look) { parts = yacht(look); fit = null; update(); },
+      show(nextLook) { look = nextLook; parts = yacht(look); fit = null; prepareModel(); update(); },
       reset() { yaw = startYaw; pitch = startPitch; updateView(); },
       setView(name) {
         if (!Object.hasOwn(views,name)) return;
@@ -645,7 +669,7 @@
         startedAt = performance.now();
         update();
       },
-      setVisible(active) { visible = Boolean(active); update(); },
+      setVisible(active) { visible = Boolean(active); prepareModel(); update(); },
     };
   }
 

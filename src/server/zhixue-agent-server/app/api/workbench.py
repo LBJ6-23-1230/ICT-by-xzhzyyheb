@@ -566,6 +566,20 @@ def recognize_wrong_photo():
     return private_json(**result["data"])
 
 
+def _photo_point_id(repo, owner: str, course: str, label: str) -> str:
+    """Link a reviewed label only to an unambiguous point in this user's course."""
+    if not course or label == "待归类":
+        return label
+    profile = repo.get("profiles", owner) or {}
+    matches = {
+        row["knowledgePointId"]
+        for row in profile.get("mastery") or []
+        if isinstance(row, dict) and row.get("knowledgePointId")
+        and row.get("sourceCourse") == course and row.get("knowledgePointName") == label
+    }
+    return matches.pop() if len(matches) == 1 else label
+
+
 @workbench_api.post("/wrong-photo/confirm")
 def confirm_wrong_photo():
     from app.agent import chat_llm
@@ -637,7 +651,8 @@ def confirm_wrong_photo():
         if saved is None:
             saved = wrongbook.record(repo, owner, {
                 "exerciseId": exercise_id, "stem": stem, "options": choices, "answer": my_answer,
-                "correctAnswer": answer, "knowledgePointName": point, "knowledgePointId": point,
+                "correctAnswer": answer, "knowledgePointName": point,
+                "knowledgePointId": _photo_point_id(repo, owner, course, point),
                 "explanation": explanation + ("\n错因：" + error_analysis if error_analysis else ""),
                 "sourceType": "photo_review", "courseName": course,
             })

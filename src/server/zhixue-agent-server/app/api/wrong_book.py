@@ -147,7 +147,10 @@ def list_wrong_book():
 		for row in (profile or {}).get("mastery", []) if row.get("knowledgePointId")}
 	for item in items:
 		point = item.get("knowledgePointId")
-		if point and (not item.get("knowledgePointName") or item["knowledgePointName"] == point):
+		# A reviewed photo may use the student's label itself as a legacy ID.
+		# Preserve that label even when it does not exist in the global bank.
+		reviewed = item.get("source") == "photo_review" and item.get("knowledgePointName")
+		if point and not reviewed and (not item.get("knowledgePointName") or item["knowledgePointName"] == point):
 			name = names.get(point)
 			item["knowledgePointName"] = name if name and name != point else name_of(_repository, point, "待归类")
 		if not item.get("courseConfirmed"):

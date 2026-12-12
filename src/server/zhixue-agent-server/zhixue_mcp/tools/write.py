@@ -82,7 +82,7 @@ def _material_points(repository, user_id: str, kb_id: str) -> list:
     for doc in repository.list("documents"):
         if not isinstance(doc, dict):
             continue
-        if doc.get("userId") != user_id:
+        if doc.get("userId") != user_id or doc.get("status", "ready") != "ready":
             continue
         if kb_id and doc.get("kbId") != kb_id:
             continue
@@ -124,19 +124,34 @@ def _name_to_point_id(repository, user_id: str, name: str) -> str:
         return name
 
 
-def _topic_matches(name: str, topic: str) -> bool:
-    """判断用户原话是否提到了这个知识点。
+_QUIZ_COUNT = r"(?:[0-9一两二三四五六七八九十几]+\s*(?:道|个|组|套|题))"
+_QUIZ_TYPE = r"(?:(?:单项选择|单选|选择|练习|测试|考|小测|习)?题(?:目)?|练习|小测)"
+_QUIZ_PREFIX = re.compile(
+    rf"^(?:请|能不能|可不可以|可以|帮我|给我|为我|我想|我要|再|先|考考我|考我|帮忙|"
+    rf"(?:生成|出|做|来)(?=\s*(?:{_QUIZ_COUNT}|{_QUIZ_TYPE}|些|关于|有关))|"
+    rf"关于|针对|围绕|有关|按照|根据|基于|这份|这门|我的|我上传的|"
+    rf"讲义|课件|知识库|资料|文档|教材|里的|中的|的|{_QUIZ_COUNT})\s*")
+_QUIZ_SUFFIX = re.compile(
+    rf"(?:的|相关|有关|方面|内容|部分|知识点|帮我|给我|出|来|练习|出题|生成|考考我|"
+    rf"{_QUIZ_COUNT}|{_QUIZ_TYPE}|吧|吗)$")
 
-    只用 `name in topic` 太严：资料抽出的是"二叉树遍历基础"，
-    用户说的是"二叉树遍历"，子串判断会失败。这里再加一条：
-    知识点的前缀（≥3 字）出现在原话里也算命中。
-    """
-    if not name or not topic:
-        return False
-    if name.casefold() in topic.casefold():
-        return True
-    lowered = topic.casefold()
-    return any(name[:size].casefold() in lowered for size in range(3, len(name)))
+
+def _requested_term(topic: str, course: str) -> str:
+    """Separate the requested subject from the document scope, question count and type."""
+    text = topic[:500].strip()
+    # Only consume a course/file preamble ending in a material reference. In
+    # particular, retain the noun after “讲义” even if it has no extracted tag.
+    text = re.sub(r"^(?:请|帮我|给我|为我)?(?:根据|基于|按(?:照)?|用|从|结合|参考)"
+                  r"[^，,。！？!?\n]{0,76}?(?:讲义|课件|资料|文档|教材|知识库)(?:中|里)?", "", text)
+    if course and text.startswith(course) and text[len(course):].startswith(("资料", "讲义", "知识库", "课件")):
+        text = text[len(course):]
+    punctuation = " ，,。！？!?、：:「」“”《》\t\n"
+    while text:
+        shorter = _QUIZ_SUFFIX.sub("", _QUIZ_PREFIX.sub("", text.strip(punctuation))).strip(punctuation)
+        if text == shorter:
+            break
+        text = shorter
+    return "" if text in ("", course, "这份", "随便", "随机", "任意", "综合") else text
 
 
 def _resolve_point(repository, module, user_id: str, kb_id: str, topic: str):
@@ -146,32 +161,25 @@ def _resolve_point(repository, module, user_id: str, kb_id: str, topic: str):
     """
     candidates = _material_points(repository, user_id, kb_id)
 
-    ordered = []
-    if topic:
-        ordered = [name for name in candidates if _topic_matches(name, topic)]
-        if not ordered:
-            # 用户点名了主题（如"出两道 TCP 的题"）但资料里没有对应知识点：
-            # 直接说"没有"，并把资料里实际有的候选带出去，让上层问一句
-            # "要不要改出二叉树的题"。悄悄换成别的知识点是答非所问。
-            return "", "topic_not_in_materials", candidates, ""
-    ordered += [name for name in candidates if name not in ordered]
-
-    for name in ordered:
-        # 检索按名字（章节/正文里出现的就是它）
-        try:
-            sources, source_error = module.retrieve(repository, user_id, name, kb_id)
-        except Exception:  # noqa: BLE001 - 单个候选失败不应中断
-            continue
+    library = repository.get("knowledge_bases", kb_id) or {}
+    course = library.get("courseName") if library.get("userId") == user_id else ""
+    term = _requested_term(topic, course or "")
+    # Tags are suggestions, never an exhaustive index of the lecture. A
+    # specific term must be supported by this user's own ready source text.
+    # Do not try a shorter tag or a different chapter when that search misses.
+    for name in ([term] if term else candidates):
+        sources, source_error = module.retrieve(repository, user_id, name, kb_id)
         if not source_error and sources:
             kp_id = _name_to_point_id(repository, user_id, name)
-            source = "auto_from_topic" if (topic and name.casefold() in topic.casefold()) \
-                else "auto_from_material"
+            source = "auto_from_topic" if term else "auto_from_material"
             return kp_id, source, candidates, name
 
+    if term:
+        return "", "topic_not_in_materials", candidates, term
     return "", "none", candidates, ""
 
 
-def _first_kb_id(repository, user_id: str, topic: str = "") -> str:
+def _first_kb_id(repository, user_id: str, topic: str = "", course: str = "") -> str:
     """没传 kbId 时，取该用户的第一个资料库。
 
     优先用 knowledge_bases（正式记录），退一步用 documents 里出现过的 kbId，
@@ -184,6 +192,8 @@ def _first_kb_id(repository, user_id: str, topic: str = "") -> str:
                if value and value.casefold() in topic.casefold()]
     if matches:
         return str(max(matches)[1])
+    if course:
+        return next((str(kb["kbId"]) for kb in owned if kb.get("courseName") == course), "")
     if owned:
         return str(owned[0]["kbId"])
     for doc in repository.list("documents"):
@@ -413,7 +423,7 @@ def create_grounded_exercise(arguments: dict, ctx) -> dict:
         return error
     user_id = actor["userId"]
 
-    topic = str(arguments.get("topic") or arguments.get("query") or "").strip()
+    topic = str(arguments.get("topic") or arguments.get("query") or actor.get("question") or "").strip()
 
     # 题量优先取"用户原话里的数字"（"出两道"），其次才是 count 参数。
     # 平台节点的 count 是固定值，用户说什么都不会变——所以以原话为准。
@@ -429,7 +439,11 @@ def create_grounded_exercise(arguments: dict, ctx) -> dict:
     if not kb_id:
         # 模型通常不会主动传 kbId。不自动解析的话，retrieve 会拿空字符串去查
         # knowledge_bases，直接返回 NOT_FOUND —— 表现为"没有资料"，其实是有资料的。
-        kb_id = _first_kb_id(ctx.repository, user_id, topic)
+        session = ctx.repository.get("agentarts_sessions", actor.get("conversationId", "")) or {}
+        course = session.get("courseName", "") if session.get("userId") == user_id else ""
+        kb_id = _first_kb_id(ctx.repository, user_id, topic, course)
+        if course and not kb_id:
+            return envelope.fail(envelope.INSUFFICIENT_MATERIALS, "当前课程还没有知识库，请先上传本课程的讲义。")
 
     from ..business import grounded_exercises
 
@@ -461,9 +475,8 @@ def create_grounded_exercise(arguments: dict, ctx) -> dict:
             ctx.repository, module, user_id, kb_id, topic)
         if not point:
             if point_source == "topic_not_in_materials":
-                message = ("资料里没有与「%s」相关的知识点；现有：%s。"
-                           "需要我基于其中一个出题吗？"
-                           % (topic[:20], "、".join(candidates[:5]) or "（无）"))
+                message = ("当前课程的讲义里未检索到足以围绕「%s」出题的正文。"
+                           "请核对知识点名称或上传相关材料。" % point_name[:60])
                 reason = "TOPIC_NOT_IN_MATERIALS"
             else:
                 message = ("这份资料里没有可出题的知识点：请指定知识点，"

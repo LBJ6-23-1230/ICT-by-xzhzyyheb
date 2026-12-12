@@ -162,6 +162,90 @@ def test_material_quiz_retains_readable_name_course_and_verified_source(repo, mo
     assert "answerKey" not in result["data"]["exercises"][0]
 
 
+@pytest.fixture
+def lecture(repo, monkeypatch):
+    """Run retrieval against actual chunks, with only the paid generation step stubbed."""
+    from app.agent import exercise_gen
+    from app.services import grounded_exercises
+
+    def query(collection, filters=None, *, limit=None, after=None):
+        return [row for row in repo.list(collection)
+                if all(row.get(k) == v for k, v in (filters or {}).items())][:limit]
+    repo.query = query
+    profile = repo.get("profiles", "u-unit")
+    profile["mastery"].append(dict(knowledgePointId="my-bfs", sourceCourse="数据结构",
+                                   knowledgePointName="广度优先搜索", masteryScore=0))
+    repo.save("knowledge_bases", "ds", dict(kbId="ds", userId="u-unit", courseName="数据结构"))
+    repo.save("documents", "doc", dict(documentId="doc", kbId="ds", fileName="课堂笔记.pdf",
+              userId="u-unit", status="ready", knowledgePoints=["二叉树", "二叉树遍历", "队列", "传输层"]))
+    for i, text in enumerate(["二叉树遍历会递归地访问每个子树，后序最后访问根结点，层序需要使用队列。",
+                              "03 广度优先搜索 BFS 用先进先出的队列扩展结点。对无权图，起点第一次到达顶点时的层数就是最少边数。",
+                              "04 哈希冲突。不同的键映射到同一地址会产生冲突，线性探测查找下一个空闲地址。"]):
+        repo.save("chunks", str(i), dict(userId="u-unit", documentId="doc", kbId="ds",
+                                         chunkId=str(i), index=i, text=text))
+    repo.save("chunks", "private", dict(userId="another", documentId="doc", kbId="ds",
+              chunkId="private", text="深度优先搜索使用栈，每次都会探索一条路径直至没有未访问的邻居。"))
+    def generate(term, count, sources):
+        return [dict(exerciseId="new-" + str(i), stem=term, answer="B", sources=sources) for i in range(count)]
+    monkeypatch.setattr(exercise_gen, "generation_available", lambda: True)
+    monkeypatch.setattr(grounded_exercises, "generate", generate)
+    return repo
+
+
+@pytest.mark.parametrize("message,expected", [
+    ("请根据我上传到数据结构知识库的讲义，出两道广度优先搜索的单选题。", "广度优先搜索"),
+    ("根据讲义，给我出两道关于哈希冲突的题目", "哈希冲突"),
+    ("根据数据结构讲义出两道二叉树遍历的题", "二叉树遍历"),
+    ("按讲义考我两道 BFS 的单选题", "BFS"),
+    ("广度优先搜索", "广度优先搜索"),
+])
+def test_named_quiz_matches_body_without_requiring_a_tag(lecture, message, expected):
+    result = call(lecture, "create_grounded_exercise", sessionRef=SESSION_REF, topic=message, count=2)
+    assert result["ok"], result
+    row = lecture.get("exercises", "new-0")
+    assert row["knowledgePointName"] == expected
+    if expected == "广度优先搜索":
+        assert row["knowledgePointId"] == "my-bfs"
+    assert all(expected in s["text"] for s in row["sources"])
+    assert len(result["data"]["exercises"]) == 2
+
+
+@pytest.mark.parametrize("topic", ["深度优先搜索", "传输层", "二叉树的红黑调整规则", "TCP"])
+def test_named_quiz_never_switches_to_an_unrelated_or_foreign_chunk(lecture, topic):
+    result = call(lecture, "create_grounded_exercise", sessionRef=SESSION_REF,
+                  topic="请根据数据结构讲义出两道" + topic + "的单选题。")
+    assert not result["ok"] and result["errorCode"] == "INSUFFICIENT_MATERIALS"
+    assert not lecture.get("exercises", "new-0")
+
+
+def test_general_request_can_use_a_verified_material_label(lecture):
+    result = call(lecture, "create_grounded_exercise", sessionRef=SESSION_REF, topic="请根据我的讲义出两道题。")
+    assert result["ok"] and len(result["data"]["exercises"]) == 2
+
+
+@pytest.mark.parametrize("query,expected", [
+    ("按讲义来两道出栈顺序的题", "出栈顺序"),
+    ("根据资料出一道生成树的选择题", "生成树"),
+    ("请给我出三道按位与的题", "按位与"),
+    ("关于二叉树遍历，给我出 2 道选择题", "二叉树遍历"),
+    ("根据我上传的讲义出题", ""),
+    ("用数据结构课件里的标记清除算法出题", "标记清除算法"),
+])
+def test_material_term_preserves_meaningful_verb_prefixes(query, expected):
+    from zhixue_mcp.tools.write import _requested_term
+    assert _requested_term(query, "数据结构") == expected
+
+
+def test_material_quiz_honors_the_session_course_and_does_not_borrow(lecture):
+    actor = lecture.get("agentarts_sessions", "conv-unit")
+    actor["courseName"] = "计算机网络"
+    refused = call(lecture, "create_grounded_exercise", sessionRef=SESSION_REF, topic="请根据讲义出两道题。")
+    assert refused["ok"] is False and not lecture.get("exercises", "new-0")
+    actor["courseName"] = "数据结构"
+    ok = call(lecture, "create_grounded_exercise", sessionRef=SESSION_REF, topic="请根据讲义出两道题。")
+    assert ok["ok"]
+
+
 def test_grading_uses_server_side_answer_keys(repo):
     result = call(repo, "grade_exercise", sessionRef=SESSION_REF,
                   answers=[{"exerciseId": "ex-1", "answer": "B"}],

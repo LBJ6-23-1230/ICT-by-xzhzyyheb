@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""工具声明：11 个工具的元数据在这里汇总。
+"""工具声明：12 个工具的元数据在这里汇总。
 
 描述（description）不是注释，而是**模型选工具的依据**。写不清楚的后果很具体：
 规划 Agent 该调 `fit_plan_to_budget` 的时候去调了 `calculate_learning_priority`，
@@ -171,15 +171,15 @@ TOOL_SPECS = [
         name="create_grounded_exercise",
         title="按资料出题",
         description=("只基于用户已上传资料出题，返回题目与来源片段。"
-                     "knowledgePointId 可省略：省略时由**资料里抽出的知识点**决定考什么"
-                     "（可用 topic 传用户原话，命中其中的知识点会优先），"
+                     "knowledgePointId 可省略。topic 应传学生的出题原话，点名主题时直接检索本课程正文，"
+                     "未指定主题时才按资料标签选点，"
                      "并在 pointSource 里注明来源（explicit / auto_from_topic / auto_from_material）。"
-                     "资料里没有知识点会返回 INSUFFICIENT_MATERIALS 并给出 candidates——"
+                     "找不到合适正文会返回 INSUFFICIENT_MATERIALS，可参考返回的 candidates。"
                      "此时应请用户选一个，不要改用通用题库冒充'依据资料'。"),
         properties={
             "sessionRef": SESSION_REF,
             "knowledgePointId": {"type": "string", "description": "目标知识点 ID，可省略"},
-            "topic": {"type": "string", "description": "用户原话，用于在资料知识点里匹配"},
+            "topic": {"type": "string", "description": "用户原话，用于确定课程、主题和题量"},
             "count": {"type": "integer", "description": "题量 1~5，默认 3"},
             "kbId": {"type": "string", "description": "限定知识库，可省略"},
         },

@@ -127,6 +127,8 @@ def test_chat_passes_session_ref_into_agent_inputs(cloud):
 @pytest.mark.parametrize("messages", [
     ("我只有60分钟，怎么安排复习", "复习数据结构"),
     ("复习二叉树", "60分钟"),
+    ("我今晚想复习二叉树", "今天只剩一个小时了"),
+    ("我想今天复习一下二叉树", "60分钟"),
 ])
 def test_planning_combines_focus_and_minutes_in_one_conversation(cloud, messages):
     client = cloud.test_client()
@@ -276,6 +278,116 @@ def test_planner_converts_fractional_hours_in_followups(value, minutes):
     query, state = planning_turn("那如果今天只剩" + value + "呢？", {"goal": "二叉树", "minutes": 60})
     assert state.get("minutes") == minutes
     assert state["goal"] == "二叉树" and f"{minutes}分钟" in query
+
+
+@pytest.mark.parametrize("prompt,expected", [
+    ("我录入了哪些课程？请列出每门课的考试日期。", ["数据结构", "还有 8 天", "今天考试", "已过 1 天", "未设置"]),
+    ("距离数据结构考试还有几天？", ["数据结构", "2026-12-20", "还有 8 天"]),
+])
+def test_computed_exam_dates_cannot_be_overwritten_by_model_counts(cloud, monkeypatch, prompt, expected):
+    from datetime import date
+    from app.services import ict_context
+    monkeypatch.setattr(ict_context, "today", lambda: date(2026, 12, 12))
+    repo = cloud.extensions["repository"]
+    for name, when in [("数据结构", "2026-12-20"), ("操作系统", "2026-12-12"),
+                       ("编译原理", "2026-12-11"), ("数据库", "")]:
+        repo.save("courses", "demo-user:" + name, dict(courseName=name, userId="demo-user", examDate=when))
+    repo.save("courses", "another:u", dict(courseName="别人的课程", userId="another", examDate="2026-12-14"))
+    fake = cloud.config["TEST_FAKE_CLIENT"]
+    fake.events = [
+        {"event": "workflow_start", "data": {"workflow_name": "wf-butler"}},
+        {"event": "message", "content": "还有 10 天左右"},
+        {"event": "workflow_end", "data": {"workflow_name": "wf-butler", "output": "还有 10 天左右"}},
+        {"event": "done"},
+    ]
+    response = cloud.test_client().post("/api/v2/agent/chat", json={"message": prompt}, buffered=True)
+    events = parse_sse(response.get_data(as_text=True))
+    assert len(fake.calls) == 1
+    assert events[-1].get("source") == "exam_calendar"
+    assert all(term in events[-1]["output"] for term in expected)
+    assert "还有 10 天" not in str(events) and "别人的课程" not in str(events)
+    if prompt.startswith("距离"):
+        assert "编译原理" not in events[-1]["output"]
+
+
+def test_exam_mutations_and_material_questions_are_not_calendar_lookups(cloud):
+    repo = cloud.extensions["repository"]
+    repo.save("courses", "demo-user:ds", dict(courseName="数据结构", userId="demo-user", examDate="2026-12-20"))
+    fake = cloud.config["TEST_FAKE_CLIENT"]
+    fake.events = [{"event": "message", "content": "根据请求办理。"}, {"event": "done"}]
+    for message in ["把数据结构考试日期改到12月19日", "根据数据结构考试时间和讲义帮我出两道题。"]:
+        response = cloud.test_client().post("/api/v2/agent/chat", json={"message": message}, buffered=True)
+        assert parse_sse(response.get_data(as_text=True))[-1]["output"] == "根据请求办理。"
+
+
+def test_diagnosis_uses_question_counts_from_profile_not_rounds_or_model_claims(cloud):
+    fake = cloud.config["TEST_FAKE_CLIENT"]
+    fake.events = [
+        {"event": "workflow_start", "data": {"workflow_name": "wf-diagnosis"}},
+        {"event": "message", "content": "两道题都答错了，掌握度20%。"},
+        {"event": "done"},
+    ]
+    repo = cloud.extensions["repository"]
+    owner = "demo-user"
+    repo.save("profiles", owner, dict(userId=owner, mastery=[
+        dict(knowledgePointId="tree", knowledgePointName="二叉树遍历", masteryScore=20, attempts=2, assessed=True),
+        dict(knowledgePointId="graph", knowledgePointName="图搜索", masteryScore=0, assessed=False)]))
+    for i, flags in enumerate([[True, True, False], [False, True]]):
+        repo.save("submissions", f"s{i}", dict(userId=owner, createdAt=f"2026-01-0{i+1}T00:00:00Z",
+            idempotencyKey=f"s{i}", questionFacts=[
+                dict(knowledgePointId="tree", fingerprint=f"{i}-{n}", correct=flag)
+                for n, flag in enumerate(flags)]))
+    response = cloud.test_client().post("/api/v2/agent/chat", json={
+        "message": "根据最近的作答记录，帮我诊断薄弱知识点并给出依据。"}, buffered=True)
+    events = parse_sse(response.get_data(as_text=True))
+    assert len(fake.calls) == 1 and events[-1].get("source") == "practice_evidence"
+    assert "都答错" not in str(events) and "20%" not in str(events)
+    assert all(term in events[-1]["output"] for term in ("二叉树遍历", "5 题", "答对 3 题", "54%", "2 轮", "未评估"))
+    from zhixue_mcp.tools.read import _mastery_rows
+    pts = _mastery_rows(repo, owner, repo.get("profiles", owner))
+    assert pts[0]["masteryScore"] == 54 and pts[0]["correctCount"] == 3
+    assert pts[0]["effectiveQuestionCount"] == 5 and pts[0]["assessmentRoundCount"] == 2
+    assert pts[1]["assessed"] is False
+    from app.services.ict_context import practice_summary
+    repo.save("courses", "networks", {"userId": owner, "courseName": "计算机网络"})
+    targeted = practice_summary(repo, owner, "诊断计算机网络的薄弱点")
+    assert "还没有有效作答" in targeted and "二叉树" not in targeted
+
+
+def test_cloud_review_receives_same_evidence_score_as_the_visible_chart(cloud):
+    repo = cloud.extensions["repository"]
+    client = cloud.test_client()
+    user = client.post("/api/v1/auth/register", json={"loginName": "review-test", "nickname": "Review",
+                       "password": "Review-test-123!"}).get_json()
+    owner = user["user"]["userId"]
+    headers = {"Authorization": "Bearer " + user["token"]}
+    # Imported profiles may predate the goal field and handout questions may contain a raw key.
+    repo.save("profiles", owner, dict(userId=owner, profileVersion=1, mastery=[
+        dict(knowledgePointId="tree", knowledgePointName="二叉树遍历", sourceCourse="数据结构",
+             masteryScore=0, assessed=False)]))
+    for n in range(2):
+        repo.save("exercises", f"q{n}", dict(userId=owner, exerciseId=f"q{n}",
+            knowledgePointId="tree", knowledgePointName="tree", stem=f"遍历例题{n}的结果是？",
+            options=["A. 前序", "B. 后序", "C. 层序", "D. 中序"], answerKey="A"))
+    graded = client.post("/api/v2/agent/grade", headers=headers, json={"submissionId": "sample-size",
+        "answers": [{"exerciseId": "q0", "answer": "A"}, {"exerciseId": "q1", "answer": "B"}]})
+    assert graded.status_code == 200, graded.get_json()
+    result = graded.get_json()
+    assert "二叉树遍历" in result["review"]["reason"] and "tree" not in result["review"]["reason"]
+    profile = client.get("/api/v2/agent/profile", headers=headers).get_json()
+    assert any("最近 20" in row["rule"] for row in profile["rules"])
+    entry = cloud.config["TEST_FAKE_CLIENT"].calls[-1]["inputs"]["perKnowledgeResults"][0]
+    assert entry["newScore"] == profile["mastery"][0]["masteryScore"] == 50
+    assert entry["knowledgePointName"] == "二叉树遍历" and entry["questionCount"] == 2
+    assert "oldScore" not in entry and entry["correctCount"] == 1
+    assert result["perQuestion"][1]["courseName"] == "数据结构"
+    assert repo.get("wrong_book", owner + ":q1")["knowledgePointName"] == "二叉树遍历"
+    assert repo.get("exercises", "q1")["knowledgePointName"] == "tree"
+    prior = repo.get("wrong_book", owner + ":q1")
+    repo.save("wrong_book", owner + ":q1", dict(prior, knowledgePointName="tree"))
+    item = client.get("/api/v1/wrong-book", headers=headers).get_json()["courses"][0]["items"][0]
+    assert item["knowledgePointName"] == "二叉树遍历"
+    assert repo.get("wrong_book", owner + ":q1")["knowledgePointName"] == "tree"
 
 
 def test_chat_keeps_substantive_cloud_answer_from_other_workflows(cloud, monkeypatch):

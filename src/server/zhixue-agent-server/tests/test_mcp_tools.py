@@ -63,6 +63,22 @@ def call(repository, name, **arguments):
     return registry.call(name, arguments, context)
 
 
+def test_mcp_calendar_uses_confirmed_dates_and_shanghai_day(repo, monkeypatch):
+    from app.services import ict_context
+    from datetime import date
+    monkeypatch.setattr(ict_context, "today", lambda: date(2026, 12, 12))
+    repo.save("courses", "ds", dict(userId="u-unit", courseName="数据结构", examDate="2026-12-22"))
+    repo.save("courses", "old", dict(userId="u-unit", courseName="旧课", deleted=True))
+    repo.save("courses", "other", dict(userId="other", courseName="私有课程"))
+    profile = repo.get("profiles", "u-unit")
+    repo.save("profiles", "u-unit", dict(profile, courseExams={"数据结构": "2026-12-20"}))
+    data = call(repo, "get_learning_context", sessionRef=SESSION_REF)["data"]
+    assert data["today"] == "2026-12-12"
+    assert [c["courseName"] for c in data["courses"]] == ["数据结构"]
+    assert data["courses"][0]["examDate"] == "2026-12-20"
+    assert data["courses"][0]["daysUntilExam"] == 8
+
+
 def test_registry_exposes_twelve_tools():
     registry = build_registry()
     assert len(registry.describe()) == 12
@@ -108,6 +124,42 @@ def test_mcp_distinguishes_previous_assessments_from_unattempted_points(repo):
     assert [row["knowledgePointId"] for row in evidence["untestedPoints"]] == ["graph"]
     context = call(repo, "get_learning_context", sessionRef=SESSION_REF)["data"]
     assert [row["knowledgePointId"] for row in context["weakPoints"]] == ["tree"]
+
+
+def test_mcp_does_not_mark_strong_points_as_weak(repo):
+    profile = repo.get("profiles", "u-unit")
+    profile["mastery"][0].update(assessed=True, masteryScore=88, attempts=8)
+    repo.save("profiles", "u-unit", profile)
+    for tool in ("get_learning_context", "get_learning_evidence"):
+        data = call(repo, tool, sessionRef=SESSION_REF)["data"]
+        assert data["weakPoints"] == [] and data["untestedPoints"] == []
+    assert data["hasEvidence"] is True
+
+
+def test_material_quiz_retains_readable_name_course_and_verified_source(repo, monkeypatch):
+    from types import SimpleNamespace
+    from app.agent import exercise_gen
+    from zhixue_mcp import business
+
+    for kid, course in [("net", "计算机网络"), ("ds", "数据结构")]:
+        repo.save("knowledge_bases", kid, dict(kbId=kid, userId="u-unit", courseName=course))
+    repo.save("knowledge_points", "tree", dict(kpId="tree", name="二叉树遍历", aliases=["tree"]))
+    calls = []
+    def retrieve(repository, owner, term, kb):
+        calls.append((owner, term, kb))
+        return [dict(chunkId="p1", text="后序遍历先访问左子树，再访问右子树，最后访问根。")], ""
+    def generate(term, count, sources):
+        return [dict(exerciseId="m-1", knowledgePointId=term, knowledgePointName=term,
+                     stem="后序遍历最后访问哪个结点？", answerKey="B", supportingQuote=sources[0]["text"])]
+    monkeypatch.setattr(business, "grounded_exercises", lambda: SimpleNamespace(retrieve=retrieve, generate=generate))
+    monkeypatch.setattr(exercise_gen, "generation_available", lambda: True)
+    result = call(repo, "create_grounded_exercise", sessionRef=SESSION_REF, knowledgePointId="tree",
+                  topic="请按数据结构讲义出一道二叉树遍历题。")
+    assert result["ok"] and calls == [("u-unit", "二叉树遍历", "ds")]
+    q = repo.get("exercises", "m-1")
+    assert q["knowledgePointId"] == "tree" and q["knowledgePointName"] == "二叉树遍历"
+    assert q["courseName"] == "数据结构" and q["supportingQuote"].startswith("后序遍历")
+    assert "answerKey" not in result["data"]["exercises"][0]
 
 
 def test_grading_uses_server_side_answer_keys(repo):

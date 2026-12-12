@@ -141,8 +141,15 @@ def list_wrong_book():
 	items.sort(key=lambda item: (str(item.get("courseName")), str(item.get("addedAt"))), reverse=True)
 	courses: dict[str, list[dict]] = {}
 	from app.services.subject_classification import subject, topic_group
+	from app.services.knowledge_registry import name_of
 	profile = _repository.get("profiles", user_id) if _repository else {}
+	names = {row["knowledgePointId"]: row.get("knowledgePointName")
+		for row in (profile or {}).get("mastery", []) if row.get("knowledgePointId")}
 	for item in items:
+		point = item.get("knowledgePointId")
+		if point and (not item.get("knowledgePointName") or item["knowledgePointName"] == point):
+			name = names.get(point)
+			item["knowledgePointName"] = name if name and name != point else name_of(_repository, point, "待归类")
 		if not item.get("courseConfirmed"):
 			item["courseName"] = subject(item.get("courseName"), item.get("knowledgePointName"), item.get("stem"), profile)
 		item["knowledgeGroup"] = topic_group(item.get("knowledgePointName"))

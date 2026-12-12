@@ -249,6 +249,35 @@ def _controller_fields(trigger: str, session_ref: str, **inputs) -> dict:
     }
 
 
+def _exam_lookup(repo, user_id, message):
+    """Narrow read-only calendar questions. Do not absorb changes, advice or other tasks."""
+    if not re.search(r"考试(?:日期|时间|安排|在|还有|还剩|倒计时|还有多久)|几号考|什么时候考|"
+                     r"哪天考|考试.{0,6}(?:几天|多少天|什么时候|哪天|多久)", message):
+        return ""
+    if re.search(r"改|换|调到|推迟|提前|创建|新增|添加|删除|设置|设为|登记|记下|保存|复习|"
+                 r"出题|道题|规划|讲义|建议|作业|截止|如何|怎么|为什么|假设|假如|如果|假定", message):
+        return ""
+    from app.services.ict_context import exam_calendar
+
+    as_of, courses = exam_calendar(repo, user_id, repo.get("profiles", user_id) or {})
+    named = [row for row in courses if row["courseName"] in message]
+    if not named and not re.search(r"各(?:门|科|课)|每门|所有|哪些|我的考试|全部|最近(?:一门)?考试", message):
+        return ""
+    rows = named or courses
+    if not rows:
+        return "尚未录入课程，可在「课程与知识点」里添加课程和考试日期。"
+    lines = [f"按 {as_of}（北京时间）核对了 {len(rows)} 门课的考试日期。"]
+    for row in sorted(rows, key=lambda r: (r["examDate"] or "9999-12-31", r["courseName"])):
+        days = row["daysUntilExam"]
+        if days is None:
+            when = "未设置考试日期"
+        else:
+            remaining = "今天考试" if days == 0 else (f"还有 {days} 天" if days > 0 else f"已过 {-days} 天")
+            when = f"{row['examDate']}（{remaining}）"
+        lines.append(f"· {row['courseName']}　{when}")
+    return "\n".join(lines)
+
+
 def _planning_request(repo, user_id, chat_session_id, message, available_minutes):
     from app.api.workbench import conversation_owner
     from app.services.chat_planning import planning_turn
@@ -379,7 +408,16 @@ def agent_chat():
     if planning_active:
         planning["course"] = course_name or inferred_course
     guide = "" if planning_active else _practice_help(message)
-    open_question = not (guide or planning_active or _PRODUCT_QUESTION.search(message) or _ACCOUNT_REQUEST.search(message))
+    calendar = "" if planning_active or guide else _exam_lookup(_repository, user_id, message)
+    evidence = ""
+    if (not (guide or calendar or planning_active)
+            and re.search(r"我(?:的)?(?:哪里|哪.{0,8})薄弱|诊断.{0,10}(?:薄弱|学情)|"
+                          r"(?:我|作答|答题|最近).{0,15}(?:薄弱点|薄弱知识点|最薄弱|哪里薄弱)", message)
+            and not re.search(r"出题|道题|讲解|如何计算|怎么算|定义|什么意思", message)):
+        from app.services.ict_context import practice_summary
+        evidence = practice_summary(_repository, user_id, message)
+    record_answer = bool(calendar or planning_active or evidence)
+    open_question = not (guide or record_answer or _PRODUCT_QUESTION.search(message) or _ACCOUNT_REQUEST.search(message))
     from app.agent import chat_llm
 
     direct_model = bool(open_question and _DIRECT_KNOWLEDGE.search(message) and chat_llm.llm_ready())
@@ -389,7 +427,7 @@ def agent_chat():
         try:
             client.ensure_ready()
         except AgentArtsError as error:
-            if not (planning_active or (open_question and chat_llm.llm_ready())):
+            if not (record_answer or (open_question and chat_llm.llm_ready())):
                 return _error(502, "AGENTARTS_UNAVAILABLE", str(error),
                               details={"status": error.status, "hint": error.hint}, fallback=False)
             ready_error = error
@@ -448,10 +486,10 @@ def agent_chat():
                     continue
                 if kind in ("subagent_started", "subagent_finished") and event.get("workflowName") == "wf-fallback":
                     fallback_workflow = True
-                if kind == "run_failed" and (planning_active or open_question):
+                if kind == "run_failed" and (record_answer or open_question):
                     failure = event
                     continue
-                if planning_active or (open_question and fallback_workflow):
+                if record_answer or (open_question and fallback_workflow):
                     if kind in ("agent_message", "agent_thinking", "run_summary"):
                         continue
                     if kind == "subagent_finished":
@@ -512,7 +550,7 @@ def agent_chat():
                 yield _sse(event, index)
                 index += 1
         except AgentArtsError as error:
-            if planning_active or open_question:
+            if record_answer or open_question:
                 failure = {"type": "run_failed", "errorCode": "AGENTARTS_STREAM_ERROR", "message": str(error)}
             else:
                 collected.append({"type": "run_failed", "errorCode": "AGENTARTS_STREAM_ERROR",
@@ -533,13 +571,17 @@ def agent_chat():
         existing = "".join(reply_parts).strip()
         unusable_open_reply = open_question and (fallback_workflow or _UNUSABLE_OPEN_REPLY.search(output)
                                                  or (rejected_open_output and not output))
-        if output and not planning_active and not unusable_open_reply and (not existing or existing in output):
+        if output and not record_answer and not unusable_open_reply and (not existing or existing in output):
             reply_parts[:] = [output]
 
         resolved = model_reply or None
         response_status = None
         if guide:
             resolved, source = guide, "local"
+        elif calendar:
+            resolved, source = calendar, "exam_calendar"
+        elif evidence:
+            resolved, source = evidence, "practice_evidence"
         elif model_reply:
             source = "llm"
         elif planning_active:
@@ -658,11 +700,11 @@ def get_run(run_id: str):
 # ------------------------------------------------------------------ 依据链
 #: 掌握度换算规则的公开说明。界面要能回答"这个数字怎么来的"，规则必须可读。
 MASTERY_RULES = [
-    {"id": "R1", "rule": "评估满分（100）→ +29"},
-    {"id": "R2", "rule": "评估 <60 → -4（含错题默认 0 分）"},
-    {"id": "R3", "rule": "60 ≤ 评估 < 80 → +8"},
-    {"id": "R4", "rule": "80 ≤ 评估 < 100 → +16"},
-    {"id": "R5", "rule": "结果截断在 0~100，不会越界"},
+    {"id": "R1", "rule": "同一知识点的相同题干只看首次作答，有提示的作答不计入有效题量。"},
+    {"id": "R2", "rule": "正确率按最近 20 道有效题计算，少于 20 道时按实际题量计算。"},
+    {"id": "R3", "rule": "估计掌握度时，最近 20 题每题权重为 1，更早的题每题权重为 0.5。"},
+    {"id": "R4", "rule": "掌握度 ≈（加权答对数 + 4）÷（加权题数 + 8）× 100%，可减少少量答题带来的波动。"},
+    {"id": "R5", "rule": "最近有效题不足 8 道或不足 2 轮时建议再测。没有可用评估记录的知识点显示为未评估。"},
 ]
 
 
@@ -1167,9 +1209,14 @@ def _workspace_transaction(owner):
 
 def _review_committed_event(owner, review, details):
     fields = dict(details, trigger=review["trigger"], planVersion=review["baseVersion"], review=review)
-    prompt = ("请复核本次交卷，结合逐知识点结果说明下一步。" if review["trigger"] == "assessment"
+    prompt = ("请复核本次交卷，结合逐知识点结果说明下一步。本次答对数和题量只表示本次表现，"
+              "newScore 为学情画像中的累计掌握度估计，不能将两者当成前后分数比较。请用知识点名称，勿展示内部字段。"
+              if review["trigger"] == "assessment"
               else "作业截止日期已变更，请说明对当前计划的影响。")
     try:
+        if review["trigger"] == "assessment" and "perKnowledgeResults" in fields:
+            from app.services.workspace_grade import review_results
+            fields["perKnowledgeResults"] = review_results(_repository, owner, fields["perKnowledgeResults"])
         evaluation = _platform_review(prompt, review["reviewId"], review["reason"], fields)
     except Exception as error:
         evaluation = dict(ok=False, errorCode="REVIEW_FAILED", message="平台评估未完成（%s）" % type(error).__name__)

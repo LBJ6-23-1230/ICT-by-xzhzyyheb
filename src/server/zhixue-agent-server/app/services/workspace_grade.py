@@ -14,6 +14,24 @@ class GradeConflict(ValueError):
     pass
 
 
+def review_results(repo, owner, updates):
+    """Keep this attempt's counts, but give the reviewer the same estimate as the chart."""
+    if not updates:
+        return []
+    from app.services.ict_context import point_evidence
+    points = point_evidence(repo, owner, repo.get("profiles", owner) or {})
+    by_id = {point["knowledgePointId"]: point for point in points}
+    rows = []
+    for update in updates:
+        point = by_id.get(update["knowledgePointId"], {})
+        row = {key: value for key, value in update.items() if key not in ("newScore", "oldScore")}
+        row["newScore"] = point.get("masteryScore")
+        row["effectiveQuestionCount"] = point.get("effectiveQuestionCount", 0)
+        row["assessmentStatus"] = point.get("assessmentStatus", "unassessed")
+        rows.append(row)
+    return rows
+
+
 def _priority(repo, owner, assessment, details):
     from app.services.ict_context import study_context
     context = study_context(repo, owner)
@@ -77,6 +95,9 @@ def submit(repo, owner, submission_id, answers):
             if prior.get("evaluation"):
                 replay["evaluation"] = prior["evaluation"]
         return replay, key, False
+    from app.services.knowledge_registry import name_of
+    profile = repo.get("profiles", owner) or dict(userId=owner, mastery=[], profileVersion=1)
+    point_rows = {row["knowledgePointId"]: row for row in profile.get("mastery", []) if row.get("knowledgePointId")}
     questions = []
     for eid in selected:
         q = repo.get("exercises", eid)
@@ -84,15 +105,27 @@ def submit(repo, owner, submission_id, answers):
             raise LookupError("找不到本账号的完整题目和答案键")
         if not calculation_is_valid(q):
             raise GradeConflict("这组题目的条件或答案未通过复核，请重新生成练习。本次不会计入学情。")
+        # Older handout exercises sometimes stored the internal key in both fields.
+        point = q.get("knowledgePointId")
+        if point and point != "unknown":
+            known = point_rows.get(point, {})
+            label = q.get("knowledgePointName")
+            if not label or label == point:
+                label = known.get("knowledgePointName")
+                if not label or label == point:
+                    label = name_of(repo, point)
+            q = dict(q, knowledgePointName=label,
+                     courseName=q.get("courseName") or q.get("sourceCourse") or known.get("sourceCourse") or "")
         questions.append(q)
     by_point = {q["exerciseId"]: (q.get("knowledgePointId") or "unknown") for q in questions}
     keys = {q["exerciseId"]: str(q["answerKey"]).strip().upper() for q in questions}
-    profile = repo.get("profiles", owner) or dict(userId=owner, mastery=[], profileVersion=0)
     assessment = grade_exercise(answers, keys, by_point, old_mastery_by_point=mastery_scores(profile),
         exercise_result_id=key, knowledge_point_names={q["exerciseId"]: q.get("knowledgePointName") or "未归属知识点" for q in questions})
     stamp = datetime.now(timezone.utc)
     evidence_id = "evidence-" + key
-    if not repo.get("profiles", owner):
+    if not profile.get("goal") or not profile.get("profileVersion"):
+        profile = dict(profile, goal=profile.get("goal") or "课程复习",
+                       profileVersion=profile.get("profileVersion") or 1)
         repo.save("profiles", owner, profile)
     details = {by_point[q["exerciseId"]]: dict(knowledgePointName=q.get("knowledgePointName") or by_point[q["exerciseId"]],
                sourceCourse=q.get("courseName") or q.get("sourceCourse") or "") for q in questions}

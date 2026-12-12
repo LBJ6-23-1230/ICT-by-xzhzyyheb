@@ -91,9 +91,11 @@ def save_context(repo, owner, data):
 
 
 def point_evidence(repo, owner, profile):
-    rows = [r for r in profile.get('mastery', []) if r.get('knowledgePointId')]
+    rows = [r for r in (profile.get('mastery') or []) if isinstance(r, dict) and r.get('knowledgePointId')]
     statistics = {}
-    if any(s.get('userId') == owner for s in repo.list('submissions')):
+    has_submissions = (repo.query('submissions', {'userId': owner}, limit=1) if hasattr(repo, 'query')
+                       else any(s.get('userId') == owner for s in repo.list('submissions')))
+    if has_submissions:
         from app.services.learning_effect import statistics as native_statistics
         statistics = native_statistics(repo, owner)
     result = []
@@ -109,8 +111,45 @@ def point_evidence(repo, owner, profile):
         result.append(dict(knowledgePointId=key, knowledgePointName=row.get('knowledgePointName') or key,
                            sourceCourse=row.get('sourceCourse') or '', source=row.get('source') or '',
                            masteryScore=score if measured else None, assessed=bool(measured), attempts=attempts,
+                           effectiveQuestionCount=native_count, correctCount=native.get('correctCount'),
+                           recentAccuracy=native.get('recentAccuracy'),
+                           assessmentRoundCount=native.get('assessmentRoundCount'),
                            assessmentStatus=native.get('assessmentStatus') or ('assessed' if measured else 'unassessed')))
     return result
+
+
+def practice_summary(repository, owner, message):
+    """Use the same effective samples as the chart. A submission is not one question."""
+    profile = repository.get("profiles", owner) or {}
+    points = point_evidence(repository, owner, profile)
+    names = {c["courseName"] for c in study_courses(repository, owner, profile)}
+    names.update(p["sourceCourse"] for p in points if p["sourceCourse"])
+    named = {name for name in names if name in message}
+    if named:
+        points = [p for p in points if p["sourceCourse"] in named]
+    measured = [p for p in points if p["assessed"] and p["effectiveQuestionCount"]]
+    if not measured:
+        if named and not any(p["assessed"] for p in points):
+            return f"「{'、'.join(sorted(named))}」还没有有效作答。请先选一个知识点完成练习，再来查看薄弱点。"
+        return ""
+    measured.sort(key=lambda p: p["masteryScore"])
+    weak = [p for p in measured if is_mastery_below_threshold(p["masteryScore"])]
+    focus = weak or measured
+    heading = "建议先复习" if weak else "已有答题记录的知识点暂未低于 60%，可以巩固"
+    lines = [f"{heading}「{focus[0]['knowledgePointName']}」。"]
+    for row in focus[:3]:
+        name = row["knowledgePointName"]
+        lines.append(f"· {name}：共 {row['assessmentRoundCount']} 轮，最近 {row['effectiveQuestionCount']} 题"
+                     f"答对 {row['correctCount']} 题，正确率 {row['recentAccuracy']}%，"
+                     f"掌握度估计 {row['masteryScore']}%。")
+    pending = sum(not row["assessed"] for row in points)
+    if pending:
+        lines.append(f"另有 {pending} 个知识点未评估，暂不列为薄弱点。")
+    if focus[0]["assessmentStatus"] == "evidence_limited":
+        lines.append("有效题量或练习轮次还少，建议换一组题再测。")
+    if focus[0]["correctCount"] < focus[0]["effectiveQuestionCount"]:
+        lines.append("先到「我的错题本」重做错题，写下误选原因，再到「知识点练习」用新题检验。")
+    return "\n".join(lines)
 
 
 def study_courses(repository, user_id, profile):
@@ -134,6 +173,21 @@ def study_courses(repository, user_id, profile):
                     examDate=exams.get(name, row.get('examDate') or
                                        (profile.get('examDate', '') if name == legacy_course else '')) or '',
                     priority=row.get('priority')) for name, row in sorted(names.items())]
+
+
+def exam_calendar(repository, user_id, profile):
+    """One Shanghai calendar day and the same confirmed course dates for chat and MCP."""
+    as_of = today()
+    entries = []
+    for course in study_courses(repository, user_id, profile):
+        try:
+            exam = date.fromisoformat(course["examDate"])
+        except (ValueError, TypeError):
+            exam = None
+        entries.append(dict(courseName=course["courseName"], priority=course.get("priority"),
+                            examDate=exam.isoformat() if exam else "",
+                            daysUntilExam=(exam - as_of).days if exam else None))
+    return as_of.isoformat(), entries
 
 
 def study_context(repository, user_id, plan=None):

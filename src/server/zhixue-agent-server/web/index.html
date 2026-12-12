@@ -200,7 +200,6 @@
   .document-chunk { white-space: pre-wrap; }
   #courseLibrary > .src { margin: 0 0 4px; }
   #courseLibrary .record-button { min-height: 42px; }
-  #chat:has(.quiz) { max-height: clamp(340px, 60dvh, 660px); }
   @media (max-width: 740px) {
     .plan-controls { grid-template-columns: minmax(0, 1fr) 6rem; }
     .plan-controls button { grid-column: 1 / -1; justify-self: start; }
@@ -1181,7 +1180,8 @@ function handleBlock(block, query, turnId) {
       renderRich(agentEl, [agentBuffer, "连接提前结束，请重试。"].filter(Boolean).join("\n\n"));
       return;
     }
-    const answerSource = { study_records: "根据学习记录排期", llm: "文本模型回答" }[obj.source];
+    const answerSource = { study_records: "根据学习记录排期", exam_calendar: "按课程考试日期核算",
+      practice_evidence: "按有效作答记录核算", llm: "文本模型回答" }[obj.source];
     addStep("run", "运行结束", answerSource || (localReply ? "本地能力指引" : ""));
     renderRich(agentEl, answerSource ? agentBuffer : dedupeRepeat(agentBuffer));
     if (localReply) {
@@ -1294,6 +1294,15 @@ async function loadProfile() {
   } catch (e) { /* 依据面板失败不影响对话 */ }
 }
 
+function masteryBasis(row) {
+  if (row.effectiveQuestionCount) {
+    return '共 ' + Number(row.assessmentRoundCount) + ' 轮，最近 ' + Number(row.effectiveQuestionCount) +
+      ' 题答对 ' + Number(row.correctCount) + ' 题，正确率 ' + Number(row.recentAccuracy) + '%';
+  }
+  if (row.assessed === false) return '尚无评估记录';
+  return row.source === 'wrong_book' ? '错题记录' : '既有评估记录';
+}
+
 function showProfileOverview() {
   const rows = profileCache.mastery || [];
   if (!rows.length) {
@@ -1302,8 +1311,8 @@ function showProfileOverview() {
   }
   const html = rows.map((row) =>
     '<div class="kv"><b>' + escapeHtml(row.knowledgePointName || row.knowledgePointId) + '</b> ' +
-    (row.assessed === false ? "未评估" : Math.round(row.masteryScore) + " · 工具计算") + '<br>' +
-    '<span class="src">来源：' + escapeHtml(profileCache.sourceText || row.source) + '</span></div>'
+    (row.assessed === false ? "未评估" : "掌握度估计 " + Math.round(row.masteryScore) + "%") + '<br>' +
+    '<span class="src">' + escapeHtml(masteryBasis(row)) + '</span></div>'
   ).join("") +
     '<div class="kv"><b>画像版本</b> v' + escapeHtml(profileCache.profileVersion ?? "-") + '</div>' +
     '<div class="kv"><b>换算规则</b><br>' +
@@ -1322,14 +1331,10 @@ function showProfileOverview() {
 function showMastery(pointId) {
   const row = (profileCache.mastery || []).find((m) => m.knowledgePointId === pointId) || {};
   const wrong = (profileCache.wrongBook || []).filter((w) => w.knowledgePointId === pointId);
-  const sourceText = {
-    seed: "演示基线（seed）",
-    assessment: "判分写入（assessment）",
-    wrong_book: "错题录入（wrong_book）"
-  }[row.source] || (row.source || "未知");
+  const sourceText = masteryBasis(row);
 
-  let html = '<div class="kv"><b>当前掌握度</b> ' + (row.assessed === false ? "未评估" : Math.round(row.masteryScore || 0)) +
-    ' <span class="tag">🧮 工具计算</span></div>' +
+  let html = '<div class="kv"><b>掌握度估计</b> ' + (row.assessed === false ? "未评估" : Math.round(row.masteryScore || 0) + "%") +
+    '</div>' +
     '<div class="kv"><b>来源</b> ' + escapeHtml(sourceText) + '</div>' +
     '<div class="kv"><b>画像版本</b> v' + escapeHtml(profileCache.profileVersion ?? "-") + '</div>';
 

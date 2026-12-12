@@ -20,8 +20,8 @@ _PLAN = re.compile(r"(?:复习|预习|学习)计划|安排(?:.{0,10})?(?:复习|
                    r"(?:今天|今晚|这周|本周).{0,6}(?:学什么|学哪些)")
 _PERIOD = re.compile(r"这周|本周|这一周|这个星期|今天|今晚")
 _GOAL = re.compile(
-    r"^(?:(?:这周|本周|这个星期|今天|今晚|现在)?我?(?:想|要|先|该)?|(?:改(?:为|成)|换成|重点|先|就))"
-    r"\s*(?:复习|预习)\s*([^，。！？；,!?;\n]{1,80})"
+    r"^(?:(?:我|这周|本周|这个星期|今天|今晚|现在|想|打算|要|先|该|重点|就)\s*){0,5}"
+    r"(?:改为|改成|换成)?\s*(?:复习|预习)(?:一下)?\s*([^，。！？；,!?;\n]{1,80})"
 )
 _UNSPECIFIED_GOAL = re.compile(r"计划|一下|什么|哪些(?:课程|内容|知识点|科目)?|哪(?:个|门)(?:知识点|课|课程|科目)?|怎么安排|如何安排")
 _BARE_TIME = re.compile(
@@ -78,7 +78,7 @@ def planning_turn(message, previous, *, available_minutes=None, course_names=())
     if _UNSPECIFIED_GOAL.fullmatch(goal):
         goal = ""
     bare_time = False
-    if duration and content[duration.end():].strip(" 。!?") in ("", "吧", "呢", "左右"):
+    if duration and content[duration.end():].strip(" 。!?") in ("", "吧", "呢", "左右", "了"):
         prefix = content[:duration.start()].strip()
         bare_time = _BARE_TIME.fullmatch(prefix) or (previous and _PLAN_TIME_CHANGE.fullmatch(prefix))
     plan_request = bool(_PLAN.search(content))

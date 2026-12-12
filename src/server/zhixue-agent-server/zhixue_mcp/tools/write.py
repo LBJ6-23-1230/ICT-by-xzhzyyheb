@@ -171,15 +171,21 @@ def _resolve_point(repository, module, user_id: str, kb_id: str, topic: str):
     return "", "none", candidates, ""
 
 
-def _first_kb_id(repository, user_id: str) -> str:
+def _first_kb_id(repository, user_id: str, topic: str = "") -> str:
     """没传 kbId 时，取该用户的第一个资料库。
 
     优先用 knowledge_bases（正式记录），退一步用 documents 里出现过的 kbId，
     这样即便早期数据只灌了文档，也不会误判成"没有资料"。
     """
-    for kb in repository.list("knowledge_bases"):
-        if isinstance(kb, dict) and kb.get("userId") == user_id and kb.get("kbId"):
-            return str(kb["kbId"])
+    owned = [kb for kb in repository.list("knowledge_bases")
+             if isinstance(kb, dict) and kb.get("userId") == user_id and kb.get("kbId")]
+    matches = [(len(value), kb["kbId"]) for kb in owned
+               for value in (kb.get("courseName"), kb.get("name"))
+               if value and value.casefold() in topic.casefold()]
+    if matches:
+        return str(max(matches)[1])
+    if owned:
+        return str(owned[0]["kbId"])
     for doc in repository.list("documents"):
         if isinstance(doc, dict) and doc.get("userId") == user_id and doc.get("kbId"):
             return str(doc["kbId"])
@@ -423,7 +429,7 @@ def create_grounded_exercise(arguments: dict, ctx) -> dict:
     if not kb_id:
         # 模型通常不会主动传 kbId。不自动解析的话，retrieve 会拿空字符串去查
         # knowledge_bases，直接返回 NOT_FOUND —— 表现为"没有资料"，其实是有资料的。
-        kb_id = _first_kb_id(ctx.repository, user_id)
+        kb_id = _first_kb_id(ctx.repository, user_id, topic)
 
     from ..business import grounded_exercises
 
@@ -492,7 +498,7 @@ def create_grounded_exercise(arguments: dict, ctx) -> dict:
     except Exception:  # noqa: BLE001 - 缺依赖交给下面的 generate 报
         _gen = _knowledge = None
 
-    if _knowledge is not None and not _knowledge.valid_knowledge_term(point):
+    if _knowledge is not None and not _knowledge.valid_knowledge_term(retrieval_term):
         return envelope.fail(envelope.VALIDATION_ERROR,
                              "知识点名不合法，无法据此出题：%s" % point,
                              details={"knowledgePointId": point, "pointSource": point_source,
@@ -508,7 +514,7 @@ def create_grounded_exercise(arguments: dict, ctx) -> dict:
                                       "reason": "LLM_UNAVAILABLE"})
 
     try:
-        exercises = module.generate(point, count, sources)
+        exercises = module.generate(retrieval_term, count, sources)
     except ModuleNotFoundError as missing:
         return envelope.fail(envelope.TOOL_UNAVAILABLE,
                              "出题模型依赖缺失：%s。请安装 openai 并配置 DASHSCOPE_API_KEY" % (missing,))
@@ -523,6 +529,8 @@ def create_grounded_exercise(arguments: dict, ctx) -> dict:
                                       "rejectStep": reject.get("step") or "",
                                       "rejectDetail": reject.get("detail") or ""})
 
+    library = ctx.repository.get("knowledge_bases", kb_id) or {}
+    course = library.get("courseName") if library.get("userId") == user_id else ""
     public = []
     for item in exercises:
         if not isinstance(item, dict):
@@ -537,8 +545,10 @@ def create_grounded_exercise(arguments: dict, ctx) -> dict:
         record = {
             "exerciseId": exercise_id,
             "userId": user_id,
-            "knowledgePointId": item.get("knowledgePointId") or point,
-            "knowledgePointName": item.get("knowledgePointName") or point,
+            "knowledgePointId": point,
+            "knowledgePointName": retrieval_term,
+            "courseName": course or "",
+            "supportingQuote": item.get("supportingQuote") or "",
             "stem": item.get("stem") or "",
             "options": item.get("options") or [],
             "answerKey": str(item.get("answer") or item.get("answerKey") or "").strip().upper(),

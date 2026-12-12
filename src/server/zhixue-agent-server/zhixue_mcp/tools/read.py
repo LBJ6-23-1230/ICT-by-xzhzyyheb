@@ -22,7 +22,9 @@ def _recent_plan(repository, user_id: str):
     return max(plans, key=lambda item: int(item.get("version") or 0))
 
 
-def _mastery_rows(profile):
+def _mastery_rows(repository, owner, profile):
+    from app.services.ict_context import point_evidence
+
     history = modules().assessment.assessment_attempts(profile)
     rows = []
     for row in profile.get("mastery") or []:
@@ -31,7 +33,18 @@ def _mastery_rows(profile):
         rounds = history.get(row.get("knowledgePointId"), 0)
         rows.append(dict(row, attempts=max(row.get("attempts") or 0, rounds),
                          assessed=bool(row.get("assessed") or rounds)))
-    return rows
+    return point_evidence(repository, owner, dict(profile, mastery=rows))
+
+
+def _weakest(rows):
+    from app.decision.mastery_rules import is_mastery_below_threshold
+    return sorted((row for row in rows if row["assessed"] and is_mastery_below_threshold(row["masteryScore"])),
+                  key=lambda row: row["masteryScore"])[:5]
+
+
+def _practice_counts(row):
+    return {key: row.get(key) for key in ("assessmentRoundCount", "effectiveQuestionCount",
+                                           "correctCount", "recentAccuracy", "assessmentStatus")}
 
 
 def get_learning_context(arguments: dict, ctx) -> dict:
@@ -42,22 +55,19 @@ def get_learning_context(arguments: dict, ctx) -> dict:
 
     profile = ctx.repository.get("profiles", user_id) or {}
     plan = _recent_plan(ctx.repository, user_id)
-    mastery = _mastery_rows(profile)
-    weakest = sorted((row for row in mastery if row["assessed"]),
-                     key=lambda row: float(row.get("masteryScore") or 0))[:5]
+    mastery = _mastery_rows(ctx.repository, user_id, profile)
+    weakest = _weakest(mastery)
     tasks = (plan or {}).get("tasks") or []
 
     # 课程表与 DDL：排计划必须先知道"什么时候有课、什么时候交作业"。
     # 复用同一个工具返回，避免新增工具导致平台侧 schema 再刷新一次。
-    try:
-        from app.services import study_import
-        deadlines = study_import.upcoming(ctx.repository, user_id, limit=8)
-        courses = study_import.courses_of(ctx.repository, user_id)
-    except Exception:  # noqa: BLE001 - 导入模块缺失不应影响上下文
-        deadlines, courses = [], []
+    from app.services import ict_context, study_import
+    deadlines = study_import.upcoming(ctx.repository, user_id, limit=8)
+    as_of, courses = ict_context.exam_calendar(ctx.repository, user_id, profile)
 
     return envelope.ok({
         "userId": user_id,
+        "today": as_of,
         "goal": profile.get("goal") or "",
         "examDate": profile.get("examDate") or "",
         "freeTimeSlots": profile.get("freeTimeSlots") or [],
@@ -69,7 +79,7 @@ def get_learning_context(arguments: dict, ctx) -> dict:
         "weakPoints": [
             {"knowledgePointId": row.get("knowledgePointId"),
              "knowledgePointName": row.get("knowledgePointName") or "",
-             "masteryScore": row.get("masteryScore")}
+             "masteryScore": row.get("masteryScore"), **_practice_counts(row)}
             for row in weakest
         ],
         "untestedPoints": [
@@ -152,7 +162,7 @@ def get_learning_evidence(arguments: dict, ctx) -> dict:
     point = str(arguments.get("knowledgePointId") or "").strip()
 
     profile = ctx.repository.get("profiles", user_id) or {}
-    mastery = _mastery_rows(profile)
+    mastery = _mastery_rows(ctx.repository, user_id, profile)
     if point:
         mastery = [row for row in mastery if row.get("knowledgePointId") == point]
 
@@ -174,8 +184,8 @@ def get_learning_evidence(arguments: dict, ctx) -> dict:
              "masteryScore": row.get("masteryScore"),
              "assessed": True,
              "attempts": row.get("attempts") or 0,
-             "source": row.get("source") or ""}
-            for row in sorted(assessed, key=lambda item: float(item.get("masteryScore") or 0))[:5]]
+             "source": row.get("source") or "", **_practice_counts(row)}
+            for row in _weakest(assessed)]
 
     untested_points = [{"knowledgePointId": row.get("knowledgePointId"),
                         "knowledgePointName": row.get("knowledgePointName") or row.get("knowledgePointId")}
@@ -191,7 +201,9 @@ def get_learning_evidence(arguments: dict, ctx) -> dict:
         "userId": user_id,
         # `hasEvidence` 是给诊断工作流做分支判断用的：没有证据时它应当去要一次短测，
         # 而不是直接给"薄弱点"结论。
-        "hasEvidence": bool(weak or wrong_book),
+        "hasEvidence": bool(assessed or wrong_book),
+        "assessedCount": len(assessed),
+        "countRule": "轮次按交卷统计，题数按同一知识点去重后最近20题统计。错题本条数不代表本轮答错题数。",
         "weakPoints": weak,
         "untestedPoints": untested_points,
         "wrongBookCount": len(wrong_book),

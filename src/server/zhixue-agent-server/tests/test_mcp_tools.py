@@ -118,6 +118,22 @@ def test_grading_uses_server_side_answer_keys(repo):
     assert result["data"]["score"] == 100
 
 
+def test_grading_rejects_the_entire_round_if_one_question_is_not_owned(repo):
+    repo.save("exercises", "private", dict(repo.get("exercises", "ex-1"), userId="another", exerciseId="private"))
+    result = call(repo, "grade_exercise", sessionRef=SESSION_REF,
+                  answers=[{"exerciseId": "ex-1", "answer": "B"}, {"exerciseId": "private", "answer": "A"}])
+    assert not result["ok"] and result["errorCode"] == envelope.NOT_FOUND
+
+
+def test_invalid_traversal_cannot_be_graded_by_mcp(repo):
+    repo.save("exercises", "bad", {"exerciseId": "bad", "answerKey": "A", "userId": "u-unit",
+        "stem": "二叉树的中序遍历是 DBEAFCG，后序遍历是 DEBGFCA，先序遍历是什么？",
+        "options": ["A. ABDECFG", "B. ABDEFGC", "C. ABEDFCG", "D. ABDFECG"]})
+    result = call(repo, "grade_exercise", sessionRef=SESSION_REF,
+                  answers=[{"exerciseId": "bad", "answer": "A"}])
+    assert not result["ok"] and result["errorCode"] == envelope.VALIDATION_ERROR
+
+
 def test_plan_save_is_versioned_and_idempotent(repo):
     plan = {"planId": "plan-1", "tasks": [{"taskId": "t1", "status": "pending",
                                           "durationMinutes": 45}]}

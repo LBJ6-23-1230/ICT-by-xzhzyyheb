@@ -163,8 +163,11 @@ def deadline_id(storage_key: str) -> str:
 
 
 def _deadline_date(value) -> date | None:
+    text = str(value or "").strip()
+    if text.endswith("Z") and ":" in text:
+        text = text[:-1] + "+00:00"
     try:
-        return datetime.fromisoformat(str(value or "").strip()).date()
+        return datetime.fromisoformat(text).date()
     except ValueError:
         return None
 

@@ -33,6 +33,7 @@ import hashlib
 import json
 import logging
 import re
+import time
 import uuid
 from contextvars import ContextVar
 from typing import Any
@@ -97,14 +98,21 @@ def _normalize_options(raw: Any) -> list[str] | None:
 		return None
 	normalized: list[str] = []
 	for index, item in enumerate(raw):
-		text = str(item).strip()
+		if not isinstance(item, str):
+			return None
+		text = item.strip()
 		if not text:
 			return None
 		match = _OPTION_RE.match(text)
+		if match and match.group(1) != _OPTION_LETTERS[index]:
+			return None
 		body = match.group(2).strip() if match else text
 		if not body:
 			return None
 		normalized.append(f"{_OPTION_LETTERS[index]}. {body}")
+	# Case matters in e.g. programming exercises (ArrayList vs arraylist).
+	if len(set(value[3:] for value in normalized)) != len(normalized):
+		return None
 	return normalized
 
 
@@ -119,7 +127,7 @@ def _normalize_item(item: Any, knowledge_point_name: str, index: int,
 	options = _normalize_options(item.get("options"))
 	if options is None:
 		return None
-	answer = str(item.get("answer") or "").strip().upper()[:1]
+	answer = str(item.get("answer") or "").strip().upper()
 	if answer not in _OPTION_LETTERS:
 		return None
 	explanation = str(item.get("explanation") or "").strip()
@@ -155,6 +163,7 @@ _USER_PROMPT = """请针对知识点「{point}」出 {count} 道**单项选择�
 5. `explanation` 用一句话说明为什么这个答案对，并点出最常见的错误理解。
 6. 数值计算题先独立复算，确保四个选项中恰好有一个正确数值，answer 与解析一致。
    哈夫曼 WPL 题必须在题干明确列出全部叶子权值，并用逐次合并最小权值之和核对结果。
+7. 二叉树遍历序列题先画出一棵具体的树，再由它推导所有序列。用不同的单个大写字母标记结点。
 
 只输出如下 JSON（不要 markdown 代码块）：
 {{"exercises":[{{"stem":"题干","options":["A. ...","B. ...","C. ...","D. ..."],"answer":"A","explanation":"..."}}]}}"""
@@ -262,18 +271,27 @@ def generate_exercises(knowledge_point_name: str, count: int) -> list[dict[str, 
 	if not generation_available():
 		return _failure('MODEL_NOT_CONFIGURED')
 
+	prompt = (_USER_PROMPT.format(point=point, count=wanted) +
+		'\n本轮编号：' + uuid.uuid4().hex + '\n请更换情境和考查角度，禁止重复以下已发题干：\n' +
+		json.dumps(list(avoid_questions.get())[-40:], ensure_ascii=False))
+	# Reasoning and JSON share the output cap on the deployed model. Retry a
+	# truncated payload at most once, within the original request time budget.
+	timeout = chat_llm.llm_timeout_seconds()
+	deadline = time.monotonic() + timeout
 	try:
-		content = chat_llm._call_llm(
-			_SYSTEM_PROMPT,
-			_USER_PROMPT.format(point=point, count=wanted) +
-			'\n本轮编号：' + uuid.uuid4().hex + '\n请更换情境和考查角度，禁止重复以下已发题干：\n' +
-			json.dumps(list(avoid_questions.get())[-40:], ensure_ascii=False),
-			temperature=0.6,
-			# 4 道题 × (题干+4 选项+解析) 的中文量，800 会截断
-			max_tokens=min(4000, 900 + wanted * 500),
-			response_json=True,
-			request_type="exercise",
-		)
+		for attempt in range(2):
+			remaining = int(deadline - time.monotonic()) if attempt else timeout
+			if attempt and remaining < 3:
+				break
+			content = chat_llm._call_llm(
+				_SYSTEM_PROMPT, prompt, temperature=0.3 if attempt else 0.6,
+				max_tokens=min(8000, 2400 + wanted * 1200 + attempt * 1200),
+				response_json=True, request_type="exercise", budget=remaining,
+			)
+			parsed = chat_llm.extract_json(content)
+			if isinstance(parsed, dict) and isinstance(parsed.get("exercises"), list):
+				break
+			prompt += "\n请使用简短的题干和一句话解析，仅回复完整的 JSON 对象。"
 	except Exception as error:  # No raw provider errors go to the client or logs.
 		status = getattr(error, 'status_code', None)
 		reason = ('MODEL_AUTH_FAILED' if status in (401, 403) else 'MODEL_BUSY' if status == 429
@@ -281,7 +299,6 @@ def generate_exercises(knowledge_point_name: str, count: int) -> list[dict[str, 
 			else 'MODEL_UNAVAILABLE')
 		return _failure(reason)
 
-	parsed = chat_llm.extract_json(content)
 	if not isinstance(parsed, dict):
 		return _failure('INVALID_RESPONSE')
 	raw_items = parsed.get("exercises")

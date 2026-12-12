@@ -16,6 +16,7 @@ def test_workbench_loads_bundled_ark_renderer():
     page = (ROOT / "web" / "index.html").read_text(encoding="utf-8")
     assert '<canvas id="arkVessel" tabindex="0"' in page
     assert '<ul id="arkSeaPoints"' in page
+    assert 'id="arkPodium" class="ark-podium" aria-label="累计方舟币排名前三位"' in page
 
 
 def test_default_hull_is_jade_and_geometry_is_bundled():

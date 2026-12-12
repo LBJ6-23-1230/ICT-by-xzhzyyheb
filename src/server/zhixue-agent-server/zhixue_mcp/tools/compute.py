@@ -75,6 +75,8 @@ def fit_plan_to_budget(arguments: dict, ctx) -> dict:
 
 
 def grade_exercise(arguments: dict, ctx) -> dict:
+    from app.services.exercise_math import calculation_is_valid
+
     actor, error = require_actor(ctx.repository, arguments)
     if error:
         return error
@@ -94,24 +96,20 @@ def grade_exercise(arguments: dict, ctx) -> dict:
     names: dict[str, str] = {}
     for answer in answers:
         if not isinstance(answer, dict):
-            continue
+            return envelope.fail(envelope.VALIDATION_ERROR, "作答格式不正确")
         exercise_id = str(answer.get("exerciseId") or "")
-        if not exercise_id:
-            continue
+        if not exercise_id or exercise_id in answer_keys:
+            return envelope.fail(envelope.VALIDATION_ERROR, "题目编号缺失或重复")
         record = ctx.repository.get("exercises", exercise_id)
-        if not isinstance(record, dict):
-            continue
-        if record.get("answerKey"):
-            answer_keys[exercise_id] = str(record["answerKey"])
+        if (not isinstance(record, dict) or record.get("userId") not in (None, user_id)
+                or not record.get("answerKey")):
+            return envelope.fail(envelope.NOT_FOUND, "找不到当前账号可判分的完整题目")
+        if not calculation_is_valid(record):
+            return envelope.fail(envelope.VALIDATION_ERROR, "题目条件或答案未通过复核，请重新生成练习")
+        answer_keys[exercise_id] = str(record["answerKey"])
         if record.get("knowledgePointId"):
             knowledge_points[exercise_id] = str(record["knowledgePointId"])
             names[exercise_id] = str(record.get("knowledgePointName") or "")
-
-    if not answer_keys:
-        return envelope.fail(envelope.NOT_FOUND,
-                             "这些题目在服务端找不到标准答案，拒绝判分",
-                             details={"exerciseIds": [item.get("exerciseId") for item in answers
-                                                      if isinstance(item, dict)]})
 
     profile = ctx.repository.get("profiles", user_id) or {}
     old_by_point = {row.get("knowledgePointId"): row.get("masteryScore") or 0

@@ -21,7 +21,8 @@ def _parse_datetime(value: datetime | str) -> datetime:
 		return value
 	if isinstance(value, str):
 		try:
-			return datetime.fromisoformat(value)
+			# Python 3.10 does not accept the UTC suffix emitted by browser clients.
+			return datetime.fromisoformat(value[:-1] + "+00:00" if value.endswith("Z") else value)
 		except ValueError as exc:
 			raise ValueError("last_updated must be an ISO datetime") from exc
 	raise TypeError("last_updated must be a datetime or ISO datetime string")

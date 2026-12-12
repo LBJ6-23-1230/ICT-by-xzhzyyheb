@@ -10,7 +10,8 @@ from app.tools.time_budget import fit_plan_to_budget
 
 _NUMBER = r"(?:[0-9]{1,4}|[零〇一二两三四五六七八九十百]+)"
 _DURATION = re.compile(
-    rf"(?:(?P<hours>{_NUMBER})\s*(?:个\s*)?(?:小时|钟头)(?:\s*(?P<extra>{_NUMBER})\s*分钟?)?"
+    rf"(?<![\d.])(?:(?P<hours>{_NUMBER})(?:[.点](?P<fraction>[0-9零〇一二三四五六七八九]{{1,3}}))?"
+    rf"\s*(?:个\s*)?(?P<half>半)?\s*(?:小时|钟头)(?:\s*(?:(?P<extra>{_NUMBER})\s*分钟?|(?P<trailing_half>半)))?"
     rf"|(?P<minutes>{_NUMBER})\s*分钟?|半\s*(?:个\s*)?小时)"
 )
 _PLAN = re.compile(r"(?:复习|预习|学习)计划|安排(?:.{0,10})?(?:复习|预习|学习)|"
@@ -55,7 +56,16 @@ def planning_turn(message, previous, *, available_minutes=None, course_names=())
     minutes = None
     if duration:
         hours, extra, direct = duration.group("hours", "extra", "minutes")
-        minutes = (_number(hours) * 60 + _number(extra) if hours else _number(direct) if direct else 30)
+        if hours:
+            minutes = _number(hours) * 60 + _number(extra)
+            if duration["half"] or duration["trailing_half"]:
+                minutes += 30
+            fraction = duration["fraction"]
+            if fraction:
+                digits = "".join(str(_DIGITS.get(c, c)) for c in fraction)
+                minutes += int(digits) * 60 // 10 ** len(digits)
+        else:
+            minutes = _number(direct) if direct else 30
     if type(available_minutes) is int:
         minutes = available_minutes
     if minutes is not None and not 0 <= minutes <= 1440:

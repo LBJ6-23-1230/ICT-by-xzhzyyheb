@@ -227,12 +227,7 @@ def generate(point, count, sources, *, strict: bool = False):
             if not isinstance(row.get("answer"), str) or row["answer"].strip() not in "ABCD" or len(row["answer"].strip()) != 1:
                 return _reject("answer", "第 %d 题 answer 不是单个 A/B/C/D：%r" % (
                     index + 1, row.get("answer")))
-            options = [v.split(". ", 1)[1].casefold() for v in item["options"]]
-            if len(set(options)) != 4:
-                if not strict:
-                    # 选项重复是最常见的驳回原因，先重试一次再报错。
-                    return generate(point, count, sources, strict=True)
-                return _reject("duplicate_options", "第 %d 题四个选项有重复" % (index + 1))
+            # _normalize_item 已统一校验四个选项。编程题中的标识符区分大小写。
             ids, quote = row.get("sourceIds"), row.get("supportingQuote")
             # 引用 ID 必须真实存在：这是"有依据"的硬底线。
             if (not isinstance(ids, list) or not 1 <= len(ids) <= 3

@@ -277,7 +277,7 @@ def _thinking_kwargs(*, force_disabled: bool = False) -> dict[str, Any]:
 def _call_llm(system_prompt: str, user_prompt: str, temperature: float = 0.7,
               max_tokens: int = 800, response_json: bool = False, request_type: str = "chat", *,
               disable_thinking: bool = False, budget: float | None = None) -> str:
-    system_prompt = (system_prompt + "\n你是知学 Mate 学习助手，名字是小知。"
+    system_prompt = (system_prompt + "\n你是知序方舟学习助手，名字是小知。"
                      "如需自称，只能使用‘小知’，不要使用‘小艺’或其他名字。")
     kwargs: dict[str, Any] = {
         "model": llm_model(),
@@ -319,7 +319,7 @@ def _call_llm_with_image(system_prompt: str, user_prompt: str, image_base64: str
     model = llm_vl_model()
     image_url = (
         f"data:{_image_mime_type(image_base64)};base64,{image_base64}")
-    system_prompt = (system_prompt + "\n你是知学 Mate 学习助手，名字是小知。"
+    system_prompt = (system_prompt + "\n你是知序方舟学习助手，名字是小知。"
                      "如需自称，只能使用‘小知’，不要使用‘小艺’或其他名字。")
     kwargs: dict[str, Any] = {
         "model": model,
@@ -537,7 +537,7 @@ def _format_history(num_entries: int = 10, user_id: str | None = None) -> str:
     lines = []
     for entry in [e for e in get_history(user_id) if _CHAT_SESSION.get() and e.get("session_id") == _CHAT_SESSION.get()][-num_entries:]:
         lines.append(
-            f"用户: {entry.get('user_input', '')}\n知学Mate: {entry.get('bot_response', '')}")
+            f"用户: {entry.get('user_input', '')}\n小知: {entry.get('bot_response', '')}")
     return "\n".join(lines)
 
 

@@ -1,4 +1,4 @@
-"""Recompute supported numerical questions independently of model answers."""
+"""Check supported calculation and traversal exercises independently of the model."""
 from fractions import Fraction
 from decimal import Decimal, localcontext
 import heapq
@@ -80,9 +80,66 @@ def _huffman_wpl(item):
     return total, values, explanation
 
 
+_ORDER = re.compile(r'([先前中后])序(?:遍历)?(?:的)?(?:节点|结点)?(?:结果|序列|次序)?')
+_SYMBOLS = r'[A-Za-z0-9](?:[\s,、]*[A-Za-z0-9]){1,63}'
+_GIVEN = re.compile(r'^\s*(?:为|是|等于)?\s*[:=]?\s*[“"\x60(\[]?\s*(' + _SYMBOLS + r')(?![A-Za-z0-9])')
+
+
+def _traversal_answer(item):
+    """Solve direct in-order + pre/post-order questions with distinct one-character labels."""
+    stem = unicodedata.normalize('NFKC', str(item.get('stem', '')))
+    if '中序' not in stem or re.search(r'不可能|错误|不是|不正确|镜像|反转|交换|逆序|倒序|多叉', stem):
+        return None
+    orders = list(_ORDER.finditer(stem))
+    if len(orders) != 3 or {m[1].replace('先', '前') for m in orders} != {'前', '中', '后'}:
+        return None
+    given = {}
+    for match in orders[:2]:
+        value = _GIVEN.match(stem[match.end():])
+        if not value:
+            return None
+        given[match[1].replace('先', '前')] = re.sub(r'[\s,、]', '', value[1])
+    if '中' not in given or _GIVEN.match(stem[orders[-1].end():]):
+        return None
+    inorder = given['中']
+    pre = '前' in given
+    other = given['前' if pre else '后']
+    if len(inorder) != len(set(inorder)) or sorted(inorder) != sorted(other):
+        raise ValueError('Mismatched or repeated node labels')
+
+    def convert(middle, seq):
+        if not middle:
+            return ''
+        root = seq[0] if pre else seq[-1]
+        split = middle.index(root)  # Fails when a node was assigned to the wrong subtree.
+        children = seq[1:] if pre else seq[:-1]
+        left = convert(middle[:split], children[:split])
+        right = convert(middle[split + 1:], children[split:])
+        return left + right + root if pre else root + left + right
+
+    expected = convert(inorder, other)
+    options = item.get('options') or []
+    matches = []
+    for i, raw in enumerate(options):
+        option = _LABEL.sub('', unicodedata.normalize('NFKC', str(raw))).strip(' “"\x60”。')
+        if re.sub(r'[\s,、]', '', option) == expected:
+            matches.append(i)
+    if len(options) != 4 or len(matches) != 1:
+        raise ValueError('No unique correct traversal option')
+    root = other[0] if pre else other[-1]
+    order, position, target, rule = (('前序', '首', '后序', '左、右、根') if pre else
+                                     ('后序', '末', '前序', '根、左、右'))
+    explanation = (f'{order}序列的{position}个结点 {root} 是根。在中序序列中按根划分左右子树，'
+                   f'对子树递归划分，按“{rule}”访问，得到{target}序列 {expected}。')
+    return 'ABCD'[matches[0]], explanation
+
+
 def normalize_calculation(item):
-    """Repair new, verifiable WPL results before they are ever issued or stored."""
+    """Repair unambiguous new answers only before they are issued or stored."""
     try:
+        traversal = _traversal_answer(item)
+        if traversal:
+            return dict(item, answerKey=traversal[0], explanation=traversal[1])
         result = _huffman_wpl(item)
     except ValueError:
         return None
@@ -107,6 +164,9 @@ def normalize_calculation(item):
 def calculation_is_valid(item):
     """Check stored questions without changing anything already shown to a user."""
     try:
+        traversal = _traversal_answer(item)
+        if traversal:
+            return traversal[0] == item.get('answerKey')
         result = _huffman_wpl(item)
     except ValueError:
         return False
@@ -120,6 +180,9 @@ def calculation_is_valid(item):
 
 def calculation_explanation(item):
     try:
+        traversal = _traversal_answer(item)
+        if traversal:
+            return traversal[1] if traversal[0] == item.get('answerKey') else ''
         result = _huffman_wpl(item)
     except ValueError:
         return ''

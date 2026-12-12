@@ -238,6 +238,46 @@ def test_unusable_cloud_answer_uses_configured_llm_for_an_open_question(cloud, m
     assert "我是知学 Mate" not in str(events) and "超出我的能力范围" not in str(events)
 
 
+@pytest.mark.parametrize("message", [
+    "知序方舟怎么用？我想按知识点做题，必须先上传讲义吗？",
+    "没有讲义也能按知识点刷题吗？",
+    "知识点练习在哪里打开？",
+    "知识点练习需要上传讲义吗？",
+])
+def test_practice_navigation_uses_actual_menu_and_no_generated_advice(cloud, message):
+    fake = cloud.config["TEST_FAKE_CLIENT"]
+    response = cloud.test_client().post("/api/v2/agent/chat", json={"message": message}, buffered=True)
+    events = parse_sse(response.get_data(as_text=True))
+    assert events[-1].get("source") == "local"
+    assert all(s in events[-1]["output"] for s in ("不需要", "学习档案", "知识点练习", "生成练习", "导入知识点"))
+    assert not fake.calls
+
+
+@pytest.mark.parametrize("message", [
+    "请根据这份讲义和知识点给我出两道题。",
+    "根据知识点出题，先生成一道二叉树题。",
+    "我的知识点练习做了多少题？",
+])
+def test_specific_exercise_and_history_requests_still_reach_cloud(cloud, message):
+    fake = cloud.config["TEST_FAKE_CLIENT"]
+    fake.events = [{"event": "message", "content": "已进入相应工作流。"}, {"event": "done"}]
+    response = cloud.test_client().post("/api/v2/agent/chat", json={"message": message}, buffered=True)
+    assert parse_sse(response.get_data(as_text=True))[-1]["output"] == "已进入相应工作流。"
+    assert len(fake.calls) == 1
+
+
+@pytest.mark.parametrize("value,minutes", [
+    ("一个半小时", 90), ("两小时半", 150), ("1.5小时", 90), ("半个小时", 30),
+    ("一小时二十分钟", 80), ("1.25 小时", 75), ("零点五小时", 30),
+])
+def test_planner_converts_fractional_hours_in_followups(value, minutes):
+    from app.services.chat_planning import planning_turn
+
+    query, state = planning_turn("那如果今天只剩" + value + "呢？", {"goal": "二叉树", "minutes": 60})
+    assert state.get("minutes") == minutes
+    assert state["goal"] == "二叉树" and f"{minutes}分钟" in query
+
+
 def test_chat_keeps_substantive_cloud_answer_from_other_workflows(cloud, monkeypatch):
     from app.agent import chat_llm
 
@@ -498,10 +538,10 @@ def test_deadline_import_reviews_saved_deadline_once(cloud):
     assert repeated.get_json()["review"]["reviewId"] == review["reviewId"]
 
 
-def test_deadline_import_reuses_legacy_timestamp_id(cloud):
+@pytest.mark.parametrize("due", ["2099-01-15T10:30:00", "2099-01-15T10:30:00.000Z"])
+def test_deadline_import_reuses_legacy_timestamp_id(cloud, due):
     client = cloud.test_client()
     repo = cloud.extensions["repository"]
-    due = "2099-01-15T10:30:00"
     old_row = {"title": "旧作业", "courseName": "操作系统", "dueDate": due, "userId": "demo-user"}
     repo.save("deadlines", f"demo-user:{due}:旧作业", old_row)
     before, = client.get("/api/v2/workbench/deadlines").get_json()["deadlines"]

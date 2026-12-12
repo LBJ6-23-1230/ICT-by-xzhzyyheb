@@ -22,8 +22,115 @@ def question(**changes):
 
 def model_row(**changes):
     row = question(**changes)
-    row['answer'] = row.pop('answerKey')
+    row.setdefault('answer', row.pop('answerKey'))
     return row
+
+
+def traversal(**changes):
+    return question(**dict(dict(knowledgePointName='二叉树遍历', exerciseId='tree-1',
+        knowledgePointId='tree', stem='若一棵二叉树的后序遍历序列为 DEBGFCA、中序遍历序列为 DBEAFCG，则该二叉树的先序遍历序列是：',
+        options=['A. ABDECFG', 'B. ABDEFGC', 'C. ABEDFCG', 'D. ABDFECG'], answerKey='A'), **changes))
+
+
+def test_inconsistent_traversals_are_not_issued_or_graded():
+    # Right subtree is F,C,G in-order. A post-order of G,F,C is impossible.
+    assert normalize_calculation(traversal()) is None
+    assert not calculation_is_valid(traversal())
+
+
+@pytest.mark.parametrize('given,expected', [
+    ('中序为 DBEAFCG，后序为 DEBFGCA，求前序遍历', 'ABDECFG'),
+    ('前序遍历为 A B D E C F G，中序遍历为 D B E A F C G，求后序遍历', 'DEBFGCA'),
+    ('先序遍历序列为 ABDECFG，中序序列为 DBEAFCG，其后序遍历结果是', 'DEBFGCA'),
+])
+def test_unique_traversal_recomputed_without_mutating_options(given, expected):
+    original = traversal(stem='二叉树的' + given, options=['A. BDEACFG','B. ' + expected,'C. ADCEBFG','D. GFEDCBA'])
+    corrected = normalize_calculation(original)
+    assert corrected['answerKey'] == 'B'
+    assert expected in corrected['explanation'] and original['answerKey'] == 'A'
+    assert calculation_is_valid(corrected) and not calculation_is_valid(original)
+    assert corrected['options'] == original['options']
+
+
+@pytest.mark.parametrize('choices', [
+    ['ABEDCFG', 'BDEACFG', 'GFEDCBA', 'ADCEBFG'],
+    ['ABDECFG', 'A B D E C F G', 'GFEDCBA', 'ADCEBFG'],
+])
+def test_no_unique_traversal_option_rejected(choices):
+    row = traversal(stem='二叉树后序为 DEBFGCA，中序为 DBEAFCG，求先序遍历。',
+                    options=[l+'. '+s for l, s in zip('ABCD', choices)])
+    assert normalize_calculation(row) is None
+
+
+def test_unrelated_traversal_concepts_are_not_rewritten():
+    row = traversal(stem='二叉树的后序遍历中，最后访问的一定是什么？',
+                    options=['A. 根结点', 'B. 左孩子', 'C. 叶子', 'D. 右孩子'])
+    assert normalize_calculation(row) == row
+
+
+def test_truncated_generation_is_retried_without_issuing_partial_questions(monkeypatch):
+    complete = model_row(stem='二叉树中序为 BAC，先序为 ABC，后序序列是？',
+                         options=['A. ABC', 'B. CBA', 'C. BCA', 'D. BAC'], answer='C')
+    payload = json.dumps({'exercises': [complete]})
+    replies = iter([payload[:-4], payload])
+    monkeypatch.setattr(exercise_gen, 'generation_available', lambda: True)
+    monkeypatch.setattr(chat_llm, '_call_llm', lambda *args, **kwargs: next(replies))
+    generated = exercise_gen.generate_exercises('二叉树', 1)
+    assert generated and len(generated) == 1 and generated[0]['answerKey'] == 'C'
+    assert generated[0]['stem'] == complete['stem']
+
+
+def test_generated_question_rejects_duplicate_choices_before_persistence():
+    row = model_row(stem='哪种结构先进先出？', options=['队列', '栈', '队列 ', '树'], answer='A')
+    assert exercise_gen._normalize_item(row, '队列', 1, 'test') is None
+
+
+@pytest.mark.parametrize('changes', [
+    dict(answer='A或B'), dict(answer='AB'), dict(options=[None, '栈', '队列', '树']),
+    dict(options=['B. 队列', 'A. 栈', 'C. 双端队列', 'D. 树']),
+])
+def test_malformed_single_choice_cannot_be_silently_rekeyed(changes):
+    row = model_row(stem='哪种结构先进先出？', **changes)
+    assert exercise_gen._normalize_item(row, '队列', 1, 'test') is None
+
+
+def test_case_sensitive_identifiers_are_distinct_choices():
+    options = ['ArrayList', 'arraylist', 'Arraylist', 'Array_List']
+    assert exercise_gen._normalize_options(options) == [
+        'A. ArrayList', 'B. arraylist', 'C. Arraylist', 'D. Array_List'
+    ]
+
+
+def test_material_exercises_preserve_case_sensitive_identifiers(monkeypatch):
+    quote = 'Java 的可变长度数组类名为 ArrayList，标识符区分大小写。'
+    row = model_row(stem='Java 中哪个类名表示可变长度数组？',
+                    options=['ArrayList', 'arraylist', 'Arraylist', 'Array_List'],
+                    sourceIds=['code'], supportingQuote=quote, answer='A', explanation=quote)
+    monkeypatch.setattr(exercise_gen, 'generation_available', lambda: True)
+    monkeypatch.setattr(chat_llm, '_call_llm', lambda *a, **kw: json.dumps({'exercises': [row]}))
+    items = grounded_exercises.generate('Java 集合', 1, [dict(chunkId='code', documentId='d',
+        fileName='讲义.txt', headingPath='集合', text=quote)])
+    assert len(items) == 1 and items[0]['answerKey'] == 'A'
+
+
+def test_material_generator_rejects_contradictory_sequences(monkeypatch):
+    quote = '二叉树后序遍历的顺序是左子树、右子树，最后访问根节点。'
+    row = dict(traversal(), sourceIds=['tree'], supportingQuote=quote, answer='A')
+    monkeypatch.setattr(exercise_gen, 'generation_available', lambda: True)
+    monkeypatch.setattr(chat_llm, '_call_llm', lambda *a, **kw: json.dumps({'exercises': [row]}))
+    assert not grounded_exercises.generate('二叉树', 1, [dict(chunkId='tree', documentId='doc',
+        fileName='二叉树讲义', headingPath='二叉树', text=quote)])
+
+
+def test_workspace_does_not_grade_invalid_stored_question(target):
+    from app.services import workspace_grade
+    _, repo = target
+    repo.save('exercises', 'tree-1', traversal(userId='demo-user'))
+    before = repo.get('profiles', 'demo-user')
+    with pytest.raises(workspace_grade.GradeConflict, match='重新生成'):
+        workspace_grade.submit(repo, 'demo-user', 'bad-tree', [dict(exerciseId='tree-1', answer='A')])
+    assert repo.get('profiles', 'demo-user') == before
+    assert not repo.list('submissions') and not repo.list('wrong_book')
 
 
 def test_missing_correct_option_is_repaired_with_exact_derivation_without_mutating_input():

@@ -56,7 +56,25 @@ _registry_ready = False
 MAX_MESSAGE_CHARS = 4000
 _PRODUCT_QUESTION = re.compile(r"^(?:你好|您好|嗨|哈喽|hi|hey|hello)[。.!！?？\s]*$|"
                                r"^[你您](?:是谁|叫什么|能(?:帮我)?做什么|有什么功能)|"
-                               r"(?:知学|舟管家|小知|工作台|这个(?:应用|平台)).{0,8}(?:怎么用|如何使用)", re.I)
+                               r"(?:知序方舟|知学|舟管家|小知|工作台|这个(?:应用|平台)).{0,8}(?:怎么用|如何使用)", re.I)
+_PRACTICE_HELP = re.compile(r"在哪[里儿]?|从哪[里儿]?|入口|怎么(?:用|打开|练习|刷题|做题)|如何(?:使用|打开|练习|刷题|做题)|"
+                            r"(?:必须|一定要|需要|要不要|用不用).{0,8}(?:上传|导入)|"
+                            r"(?:没有|没传|没上传|不上传|不传).{0,8}(?:讲义|资料).{0,8}(?:能|可以|行吗)")
+_EXERCISE_ACTION = re.compile(r"(?:出|来|给我|生成|做)\s*[一二两三四五六七八九十\d]+\s*(?:道|个|题)|"
+                              r"(?:帮我|请|给我).{0,8}(?:生成|出题|安排|批改)")
+
+
+def _practice_help(message):
+    """Keep navigation advice tied to real controls without triggering a quiz."""
+    if ("知识点" in message and re.search(r"练习|刷题|做题|出题", message)
+            and _PRACTICE_HELP.search(message) and not _EXERCISE_ACTION.search(message)):
+        return ("按知识点练习不需要上传讲义。\n"
+                "打开「学习档案」里的「知识点练习」，选课程和知识点，点击「生成练习」。\n"
+                "列表为空时，先在「课程与知识点」添加课程，再从「上传与导入」选择「导入知识点」。\n"
+                "如果想核对题目对应的讲义原文，再上传讲义并在对话里指定按讲义出题。")
+    return ""
+
+
 _ACCOUNT_REQUEST = re.compile(r"我的(?:课程|课表|作业|成绩|错题|资料|学习|计划|进度|掌握度|记录)|"
                                r"我(?:已)?(?:有|录入|上传|添加).{0,8}(?:课程|课表|讲义|资料|错题)|"
                                r"(?:依据|按照|根据|用).{0,12}(?:讲义|教材|上传的文件|课程资料)|"
@@ -360,13 +378,14 @@ def agent_chat():
     planning_active = bool(planning.get("active"))
     if planning_active:
         planning["course"] = course_name or inferred_course
-    open_question = not (planning_active or _PRODUCT_QUESTION.search(message) or _ACCOUNT_REQUEST.search(message))
+    guide = "" if planning_active else _practice_help(message)
+    open_question = not (guide or planning_active or _PRODUCT_QUESTION.search(message) or _ACCOUNT_REQUEST.search(message))
     from app.agent import chat_llm
 
     direct_model = bool(open_question and _DIRECT_KNOWLEDGE.search(message) and chat_llm.llm_ready())
     client = _cli()
     ready_error = None
-    if not direct_model:
+    if not (direct_model or guide):
         try:
             client.ensure_ready()
         except AgentArtsError as error:
@@ -385,7 +404,7 @@ def agent_chat():
     fields = _controller_fields("student_question", run["sessionRef"], courseName=course_name or inferred_course)
     if minutes is not None:
         fields["availableMinutes"] = minutes
-    stream = client.run_agent(session["conversationId"], query, fields) if not direct_model and ready_error is None else ()
+    stream = client.run_agent(session["conversationId"], query, fields) if not (direct_model or guide or ready_error) else ()
 
     def generate():
         index = 0
@@ -407,7 +426,7 @@ def agent_chat():
             "conversationId": session["conversationId"],
             "agentId": config.agent_id,
             "agentVersion": config.agent_version,
-            "mode": "llm" if direct_model else config.mode,
+            "mode": "local" if guide else "llm" if direct_model else config.mode,
             "createdAt": datetime.now(timezone.utc).isoformat(),
         }, index)
         index += 1
@@ -519,7 +538,9 @@ def agent_chat():
 
         resolved = model_reply or None
         response_status = None
-        if model_reply:
+        if guide:
+            resolved, source = guide, "local"
+        elif model_reply:
             source = "llm"
         elif planning_active:
             from app.services.chat_planning import review_plan

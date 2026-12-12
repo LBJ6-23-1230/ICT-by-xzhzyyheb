@@ -5,6 +5,7 @@ from app.api.wrong_book import record_submission
 from app.decision.priority import calculate_learning_priority
 from app.services import plan_review
 from app.services.assessment_replan import replan_request
+from app.services.exercise_math import calculation_is_valid
 from app.services.learning_effect import question_facts
 from app.tools.assessment_tools import grade_exercise, mastery_scores, persist_mastery
 
@@ -81,6 +82,8 @@ def submit(repo, owner, submission_id, answers):
         q = repo.get("exercises", eid)
         if not q or q.get("userId") != owner or not q.get("answerKey"):
             raise LookupError("找不到本账号的完整题目和答案键")
+        if not calculation_is_valid(q):
+            raise GradeConflict("这组题目的条件或答案未通过复核，请重新生成练习。本次不会计入学情。")
         questions.append(q)
     by_point = {q["exerciseId"]: (q.get("knowledgePointId") or "unknown") for q in questions}
     keys = {q["exerciseId"]: str(q["answerKey"]).strip().upper() for q in questions}

@@ -111,18 +111,22 @@
     const deferred = currentPlan.unscheduledTasks || [];
     const budget = currentPlan.budgetSummary;
     const row = (task, deferred = false, showAction = true) => {
-      const note = [task.sourceCourse, task.dueDate].filter(Boolean).join(" · ");
+      const note = [task.sourceCourse, task.dueDate && "截止 " + task.dueDate,
+        deferred ? task.deferredReason : (task.scheduledDate && "安排在 " + task.scheduledDate)
+      ].filter(Boolean).join(" · ");
       const action = showAction && task.taskId && !["completed", "cancelled", "deleted"].includes(task.status) ?
         '<button type="button" data-complete-plan-task="' + escapeHtml(task.taskId) + '">标为完成</button>' : "";
       return '<li class="record-row"><span><strong>' + escapeHtml(task.title || task.knowledgePointName || "复习任务") +
         '</strong>' + (note ? '<br><span class="src">' + escapeHtml(note) + '</span>' : '') +
         '</span><div class="archive-actions"><span class="src">' + escapeHtml(task.status === "completed" ? "已完成" :
-          task.change === "removed" ? "本版移出" : deferred ? "待安排" : task.durationMinutes != null ? task.durationMinutes + " 分钟" : "待复习") +
+          task.change === "removed" ? "本版移出" : deferred ? "待安排" + (task.durationMinutes ? " · " + task.durationMinutes + " 分钟" : "") :
+          task.durationMinutes != null ? task.durationMinutes + " 分钟" : "待复习") +
         '</span>' + action + '</div></li>';
     };
     const summary = ["版本 " + currentPlan.version,
       Number.isInteger(budget?.availableMinutes) ? "可用 " + budget.availableMinutes + " 分钟" : "",
-      Number.isInteger(budget?.scheduledMinutes) ? "已排 " + budget.scheduledMinutes + " 分钟" : ""
+      Number.isInteger(budget?.scheduledMinutes) ? "已排 " + budget.scheduledMinutes + " 分钟" : "",
+      Number.isInteger(budget?.unallocatedMinutes) ? "剩余 " + budget.unallocatedMinutes + " 分钟" : ""
     ].filter(Boolean).join(" · ");
     let html = '<p class="src">' + escapeHtml(summary) + '</p>';
     if (tasks.length) html += '<ul class="record-list">' + tasks.slice(0, 4).map(task => row(task)).join("") + '</ul>';
@@ -164,17 +168,22 @@
     if (updatingPlan) return;
     const request = ++planRequest;
     try {
-      const [response, workspace] = await Promise.all([
-        apiFetch("/api/v1/plans/current", { cache: "no-store" }),
-        getJson("/api/v2/agent/plan-review").catch(() => null),
-      ]);
-      const plan = response.ok ? await response.json() : null;
+      // The review endpoint returns a consistent plan + proposal snapshot.
+      // A version of zero is a normal new account, not a failed plan request.
+      const workspace = await getJson("/api/v2/agent/plan-review", { cache: "no-store" }).catch(() => null);
       if (request !== planRequest) return;
-      if (!response.ok && response.status !== 404) throw new Error("HTTP " + response.status);
+      let plan = workspace?.plan?.version > 0 ? workspace.plan : null;
+      // Keep the legacy read path for imported backlogs that are upgraded on read.
+      if (!workspace?.plan || (plan && !plan.calendarDays?.length)) {
+        const response = await apiFetch("/api/v1/plans/current", { cache: "no-store" });
+        if (response.ok) plan = await response.json();
+        else if (response.status !== 404) throw new Error("HTTP " + response.status);
+      }
+      if (request !== planRequest) return;
       currentReview = workspace?.review || null;
       planReview.replaceChildren();
       renderReview(planReview, currentReview);
-      usePlan(plan || (workspace?.plan?.version > 0 ? workspace.plan : null), diff);
+      usePlan(plan, diff);
       if (!currentDiff && plan?.version > 1) {
         try {
           const latest = await getJson("/api/v1/plans/" + encodeURIComponent(plan.planId) + "/diff");
@@ -249,7 +258,7 @@
       }
       usePlan(payload.plan, payload.planDiff);
       pendingBudget = null;
-      planStatus.textContent = payload.changed ? "已按本地规则重排计划。" : "当前计划已符合时间预算。";
+      planStatus.textContent = payload.changed ? "已按确认的时间重排计划。" : "当前计划已符合时间预算。";
     } catch (error) {
       planStatus.textContent = "重排未完成，" + error.message;
       planStatus.setAttribute("data-error", "");

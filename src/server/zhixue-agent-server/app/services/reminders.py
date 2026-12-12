@@ -71,6 +71,7 @@ def candidates(repo, owner, stamp):
     plan = plans[0] if plans else {}
     rows = []
     all_tasks = plan.get('tasks', []) + plan.get('unscheduledTasks', [])
+    deferred = {t.get('taskId') for t in plan.get('unscheduledTasks', [])}
     # A split assignment remains one deadline item; its steps live in the plan.
     decompositions = plan.get('taskDecompositions', {})
     child_ids = {c for d in decompositions.values() if d.get('original', {}).get('source') == 'ddl' for c in d['childIds']}
@@ -81,7 +82,8 @@ def candidates(repo, owner, stamp):
     tasks = {t['taskId']: t for t in all_tasks if t.get('taskId')}
     budget = plan.get('constraints', {}).get('availableMinutes')
     scheduled = sum(t.get('durationMinutes', 0) for t in plan.get('tasks', [])
-                    if t.get('status') not in ('completed', 'deleted', 'cancelled'))
+                    if t.get('status') not in ('completed', 'deleted', 'cancelled')
+                    and (not t.get('scheduledDate') or t['scheduledDate'] <= local.date().isoformat()))
     if type(budget) in (int, float) and scheduled > budget:
         rows.append(dict(kind='conflict', objectId=plan.get('planId', ''), courseName='',
             title='今日安排超出可用时间', level='important',
@@ -112,6 +114,8 @@ def candidates(repo, owner, stamp):
             level = 'urgent' if days < 0 else 'important' if days <= 2 else 'normal'
             reason = '截止日期：' + due_date + '（具体时刻未设置）'
             sort_due = due_date
+        if task_id in deferred:
+            reason = '待安排 · ' + (reason if due_date or precise else '未计入今日已排时长')
         rows.append(dict(kind='task', objectId=task_id, courseName=course, title=title,
             level=level, reason=reason, due=sort_due, deadline=task.get('dueAt') or due_date,
             durationMinutes=task.get('durationMinutes', 0), evidenceIds=[],

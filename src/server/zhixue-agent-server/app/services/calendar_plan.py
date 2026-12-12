@@ -50,7 +50,8 @@ def schedule(plan, days, target_course=None):
         day = available[0]
         task.update(scheduledDate=day, allocationReason=('已逾期，优先补做' if due < today.isoformat() else
                     '按截止日期、优先级与已确认每日时长安排'),
-                    steps=(['核对该作业的要求和提交标准', '完成作业并检查提交结果'] if task.get('source') == 'ddl' else
+                    steps=(task.get('steps') or ['核对该作业的要求和提交标准', '完成作业并检查提交结果']
+                           if task.get('source') in ('ddl', 'today') else
                            [f'完成「{task["knowledgePointName"]}」的一轮新题', '核对解析并记录出错步骤，查看学习报告']))
         task.pop('deferredReason', None)
         remaining[day] -= duration

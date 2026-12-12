@@ -264,19 +264,34 @@ def update_available_minutes():
 			return jsonify({"errorCode": "NOT_FOUND", "message": "current plan not found"}), 404
 		if plan["version"] != version:
 			return jsonify({"errorCode": "CONFLICT", "message": "plan changed; refresh before applying new constraints"}), 409
-		if course:
+		existing_tasks = plan.get("tasks", []) + plan.get("unscheduledTasks", [])
+		# After a review is accepted the user owns a dated set of tasks. A change
+		# in available time must not replace those tasks with the bottom of the
+		# mastery table (which may be unassessed) or change their durations.
+		dated = bool(plan.get("calendarDays"))
+		keep_review = dated and any(
+			t.get("source") == "assessment" and t.get("status") not in ("completed", "cancelled", "deleted")
+			and (not course or t.get("sourceCourse") == course) for t in existing_tasks)
+		if keep_review:
+			plan_for_budget = dict(plan, targetCourse=course) if course else plan
+		elif course:
 			profile = _repository.get("profiles", owner) or {}
 			from app.services import catalog
 			course_points = {point["kpId"] for point in catalog.list_points(_repository, owner, course) if point["inScope"]}
 			pool = [row for row in profile.get("mastery", [])
 				        if row.get("sourceCourse") == course or
 				        (not row.get("sourceCourse") and row.get("knowledgePointId") in course_points)]
-			assignments = [t for t in plan.get("tasks", []) + plan.get("unscheduledTasks", []) if t.get("source") in ("ddl", "manual", "partner", "exam_review", "today") and t.get("status") != "completed"]
+			assignments = [t for t in existing_tasks if t.get("source") in ("ddl", "manual", "partner", "exam_review", "today")
+				and t.get("status") not in ("completed", "cancelled", "deleted")]
 			if not pool and not any(t.get("sourceCourse") == course for t in assignments):
 				return jsonify({"errorCode": "BAD_REQUEST", "message": "该课程暂无候选知识点，请先导入课程或资料"}), 400
 			completed = [t for t in plan.get("tasks", []) + plan.get("unscheduledTasks", []) if t.get("status") == "completed"]
-			done = {t["knowledgePointId"] for t in completed}
-			pool = sorted([r for r in pool if r["knowledgePointId"] not in done], key=lambda r: (r.get("masteryScore", 0), r["knowledgePointId"]))
+			if dated:
+				assignments.extend(t for t in existing_tasks if t.get("source") == "assessment"
+					and t.get("status") not in ("completed", "cancelled", "deleted"))
+			done = {t["knowledgePointId"] for t in completed + assignments if t.get("knowledgePointId")}
+			pool = sorted([r for r in pool if r["knowledgePointId"] not in done],
+				key=lambda r: (r.get("assessed") is False, r.get("masteryScore", 0), r["knowledgePointId"]))
 			count = min(3, max(1, minutes // 15)) if minutes else 0
 			selected = pool[:count]
 			old_tasks = {t["knowledgePointId"]: t for t in plan.get("tasks", []) + plan.get("unscheduledTasks", [])}
@@ -290,7 +305,20 @@ def update_available_minutes():
 			return jsonify({"errorCode": "BAD_REQUEST", "message": "请先选择本次主攻课程，再安排学习时长"}), 400
 		else:
 			plan_for_budget = plan
-		result = PlannerAgent().run({"plan": plan_for_budget, "availableMinutes": minutes})
+		if dated:
+			from app.services import ict_context
+			today = ict_context.today().isoformat()
+			# Pick up new confirmations and keep future dates intact, even
+			# if the original plan was created yesterday.
+			current = {d["date"]: d for d in plan["calendarDays"]}
+			days = {d["date"]: dict(current.get(d["date"], {}), **d)
+				for d in ict_context.confirmed_calendar(_repository, owner, plan)}
+			days.setdefault(today, dict(date=today, minutes=minutes))
+			plan_for_budget = dict(plan_for_budget, calendarDays=[days[d] for d in sorted(days)])
+		try:
+			result = PlannerAgent().run({"plan": plan_for_budget, "availableMinutes": minutes})
+		except ValueError as error:
+			return jsonify(errorCode="BAD_REQUEST", message=str(error)), 400
 		if plan_for_budget != plan:
 			result.output["changed"] = True
 			result.output["plan"]["version"] = version + 1
@@ -315,6 +343,8 @@ def update_available_minutes():
 		if result.output["changed"]:
 			saves.extend([("plans", plan["planId"], updated),
 				("plan_histories", f"{plan['planId']}:v{updated['version']}", history)])
+		if dated:
+			ict_context.save_context(_repository, owner, dict(date=today, availableMinutes=minutes))
 		_repository.apply_batch([], saves)
 		from app.services.reminders import reconcile as reconcile_reminders
 		reconcile_reminders(_repository, owner)

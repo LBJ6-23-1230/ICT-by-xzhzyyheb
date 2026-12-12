@@ -9,6 +9,94 @@ from app.tools.time_budget import fit_plan_to_budget
 URL = "/api/v1/plans/current/availability"
 
 
+@pytest.mark.parametrize("capacity", [0, 25, 60])
+def test_budget_change_keeps_adopted_review_instead_of_sampling_a_new_topic(tmp_path, capacity):
+    from app.services import ict_context, plan_review
+
+    app = create_app(tmp_path / "adopt.json")
+    client, repo = app.test_client(), app.extensions["repository"]
+    user = client.post("/api/v1/auth/register", json={
+        "loginName": "calendar-tester", "nickname": "日历", "password": "Calendar-test-2026!"}).get_json()
+    owner, headers = user["user"]["userId"], {"Authorization": "Bearer " + user["token"]}
+    today = ict_context.today().isoformat()
+    course = "数据结构"
+    repo.save("profiles", owner, dict(userId=owner, mastery=[
+        dict(knowledgePointId="unassessed", knowledgePointName="二叉树后序遍历", sourceCourse=course,
+             masteryScore=0, assessed=False),
+        dict(knowledgePointId="bfs", knowledgePointName="广度优先搜索", sourceCourse=course,
+             masteryScore=50, assessed=True)]))
+    ict_context.save_context(repo, owner, dict(date=today, availableMinutes=60))
+    record = plan_review.prepare(repo, owner, "assessment", {
+        "reason": "复习刚刚答错的广度优先搜索", "evidenceIds": ["result1"], "submissionId": "result1",
+        "point": dict(knowledgePointId="bfs", name="广度优先搜索", courseName=course, masteryScore=50),
+        "deadlines": [dict(deadlineId="lab", courseName=course, dueDate=today, title="遍历实验")]})
+    original = plan_review.accept(repo, owner, record["reviewId"], record["baseVersion"])["plan"]
+    assert len(original["tasks"]) == 2
+
+    def change(version, minutes, key):
+        result = client.post(URL, headers=headers, json=dict(targetCourse=course, availableMinutes=minutes,
+                             expectedPlanVersion=version, idempotencyKey=key))
+        assert result.status_code == 200, result.get_json()
+        return result.get_json()
+
+    result = change(original["version"], capacity, "available")
+    plan = result["plan"]
+    tasks = plan["tasks"] + plan["unscheduledTasks"]
+    assert {(t["taskId"], t["durationMinutes"]) for t in tasks} == {(t["taskId"], 15) for t in original["tasks"]}
+    assert {t["knowledgePointId"] for t in tasks} == {"lab", "bfs"}
+    assert plan["budgetSummary"]["scheduledMinutes"] == {0: 0, 25: 15, 60: 30}[capacity]
+    assert ict_context.confirmed_calendar(repo, owner) == [dict(date=today, minutes=capacity)]
+    assert change(original["version"], capacity, "available") == result
+    if capacity == 25:
+        assert plan["tasks"][0]["taskId"] == "lab"
+        assert "核对" in plan["tasks"][0]["knowledgePointName"]
+        assert all("新题" not in s for s in plan["tasks"][0]["steps"])
+        pending = client.get("/api/v1/today", headers=headers).get_json()["allTasks"]
+        assert any("广度优先搜索" in t["title"] and "待安排" in t["reason"] for t in pending)
+        assert plan["budgetSummary"]["unscheduledMinutes"] == 15
+    restored = change(plan["version"], 60, "restore")["plan"]
+    assert not restored["unscheduledTasks"]
+    assert {t["taskId"] for t in restored["tasks"]} == {t["taskId"] for t in original["tasks"]}
+
+
+def test_dated_adjustment_adds_today_without_spending_tomorrow_or_moving_running_work(tmp_path):
+    from datetime import timedelta
+    from app.services import ict_context
+
+    app = create_app(tmp_path / "multi.json")
+    client, repo = app.test_client(), app.extensions["repository"]
+    user = client.post("/api/v1/auth/register", json={
+        "loginName": "budget-calendar", "nickname": "日程", "password": "Calendar-plan-2026!"}).get_json()
+    owner, headers = user["user"]["userId"], {"Authorization": "Bearer " + user["token"]}
+    today = ict_context.today().isoformat()
+    tomorrow = (ict_context.today() + timedelta(days=1)).isoformat()
+    plan_id = "plan-" + owner
+    tasks = [dict(taskId="p", knowledgePointId="p", knowledgePointName="二叉树",
+                  source="assessment", status="pending", sourceCourse="数据结构", durationMinutes=15),
+             dict(taskId="q", knowledgePointId="q", knowledgePointName="图搜索", scheduledDate=tomorrow,
+                  source="assessment", status="running", sourceCourse="数据结构", durationMinutes=30)]
+    repo.save("plans", plan_id, dict(planId=plan_id, userId=owner, version=1, tasks=tasks,
+                                   calendarDays=[dict(date=tomorrow, minutes=30)]))
+    payload = dict(targetCourse="数据结构", availableMinutes=15, expectedPlanVersion=1, idempotencyKey="earlier")
+    response = client.post(URL, json=payload, headers=headers)
+    assert response.status_code == 200
+    revised = response.get_json()["plan"]
+    assert {(t["taskId"], t["scheduledDate"]) for t in revised["tasks"]} == {("p", today), ("q", tomorrow)}
+    assert revised["budgetSummary"]["scheduledMinutes"] == 15
+    assert ict_context.confirmed_calendar(repo, owner) == [
+        dict(date=today, minutes=15), dict(date=tomorrow, minutes=30)]
+    assert not any(t.get("kind") == "conflict" for t in client.get("/api/v1/today", headers=headers).get_json()["allTasks"])
+    for t in revised["tasks"]:
+        if t["taskId"] == "p":
+            t["status"] = "running"
+    repo.save("plans", plan_id, revised)
+    payload.update(availableMinutes=5, expectedPlanVersion=revised["version"], idempotencyKey="insufficient")
+    blocked = client.post(URL, json=payload, headers=headers)
+    assert blocked.status_code == 400 and "进行中" in blocked.get_json()["message"]
+    assert ict_context.confirmed_calendar(repo, owner)[0]["minutes"] == 15
+    assert repo.get("plans", plan_id) == revised
+
+
 def apply(client, minutes, version, key):
     return client.post(URL, json={"availableMinutes": minutes, "expectedPlanVersion": version,
                                   "idempotencyKey": key})

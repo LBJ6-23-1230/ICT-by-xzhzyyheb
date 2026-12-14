@@ -300,6 +300,9 @@ def _generate_batch(point, wanted, focus=""):
 	# Reasoning and JSON share the output cap on the deployed model. Retry a
 	# truncated payload at most once, within the original request time budget.
 	timeout = chat_llm.llm_timeout_seconds()
+	if wanted >= 4:
+		from app.services.llm_runtime import seconds
+		timeout = seconds("LLM_EXERCISE_TIMEOUT_SECONDS", max(timeout, 55))
 	deadline = time.monotonic() + timeout
 	try:
 		for attempt in range(2):

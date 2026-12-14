@@ -56,3 +56,23 @@ def test_import_preserves_subtopics(tmp_path, monkeypatch):
     assert registry.resolve(repo, "双端队列") == "queue"
     result = catalog.upsert_points(repo, "student", "数据结构", ["队列", "双端队列", "Queue", "双端队列"])
     assert result["added"] == ["队列", "双端队列"]
+
+
+def test_parallel_practice_preserves_context_and_filters_duplicates(monkeypatch):
+    from app.agent import exercise_gen as gen
+    from threading import Barrier
+
+    ready = Barrier(2)
+
+    def fake(point, count, focus):
+        assert gen.avoid_questions.get() == ("旧题",)
+        ready.wait(timeout=5)
+        return [{"stem": "相同题干" if i == 0 else focus + str(i)} for i in range(count)]
+
+    monkeypatch.setattr(gen, "generation_available", lambda: True)
+    monkeypatch.setattr(gen, "_generate_batch", fake)
+    token = gen.avoid_questions.set(("旧题",))
+    try:
+        assert len(gen.generate_exercises("双端队列", 10)) == 9
+    finally:
+        gen.avoid_questions.reset(token)

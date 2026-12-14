@@ -35,7 +35,8 @@ import logging
 import re
 import time
 import uuid
-from contextvars import ContextVar
+from concurrent.futures import ThreadPoolExecutor
+from contextvars import ContextVar, copy_context
 from typing import Any
 
 from app.agent import chat_llm
@@ -271,9 +272,31 @@ def generate_exercises(knowledge_point_name: str, count: int) -> list[dict[str, 
 	if not generation_available():
 		return _failure('MODEL_NOT_CONFIGURED')
 
+	if wanted <= 5:
+		return _generate_batch(point, wanted)
+
+	# Bound latency and output size, preserving each request's exclusion list.
+	def batch(size, focus):
+		items = _generate_batch(point, size, focus)
+		return items or [], generation_failure.get()
+
+	with ThreadPoolExecutor(max_workers=2) as pool:
+		left = pool.submit(copy_context().run, batch, wanted // 2, "概念辨析和常见误区")
+		right = pool.submit(copy_context().run, batch, wanted - wanted // 2, "具体情境中的应用和操作过程")
+		first, err1 = left.result()
+		second, err2 = right.result()
+	distinct = {}
+	for item in first + second:
+		distinct.setdefault("".join(item["stem"].split()), item)
+	return list(distinct.values()) or _failure(err1 or err2 or "INVALID_QUESTION")
+
+
+def _generate_batch(point, wanted, focus=""):
 	prompt = (_USER_PROMPT.format(point=point, count=wanted) +
 		'\n本轮编号：' + uuid.uuid4().hex + '\n请更换情境和考查角度，禁止重复以下已发题干：\n' +
 		json.dumps(list(avoid_questions.get())[-40:], ensure_ascii=False))
+	if focus:
+		prompt += "\n本组只考查" + focus + "。题干和选项精简，保留解题所需条件。"
 	# Reasoning and JSON share the output cap on the deployed model. Retry a
 	# truncated payload at most once, within the original request time budget.
 	timeout = chat_llm.llm_timeout_seconds()

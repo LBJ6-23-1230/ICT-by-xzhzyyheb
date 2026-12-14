@@ -371,6 +371,10 @@ def _agent_chat():
             data.get('document'), bool(image))
     except ValueError as error:
         return jsonify(errorCode='BAD_REQUEST', message=str(error), details=None), 400
+    from app.services.chat_facts import study_facts
+    user_context = _user_context_for(_identity)
+    if _repository is not None and _identity != DEMO_USER_ID:
+        user_context["studyFacts"] = study_facts(_repository, _identity, message)
     document_args = {'document_context': document} if document else {}
     result = chat_llm.chat(
         message=message,
@@ -379,7 +383,7 @@ def _agent_chat():
         user_id=_identity,
         # 把**当前身份的真实资料**传给对话层：没有它，模型只会照着
         # mock 的 u001/小明 回话（见 `_user_context_for` 的说明）。
-        user_context=_user_context_for(_identity),
+        user_context=user_context,
         session_id=session_id,
         **document_args,
     )

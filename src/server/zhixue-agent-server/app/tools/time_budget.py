@@ -57,6 +57,16 @@ def schedule_deferred_task(old_plan: dict, task_id: str) -> dict:
     return plan
 
 
+def budget_order(task, prioritize_point=None):
+    running = task.get("status") in ("running", "in_progress")
+    dated = task.get("source") == "ddl" or task.get("examDate")
+    return (0 if running else 1 if dated else 2,
+            task.get("dueAt") or task.get("dueDate") or "9999",
+            {"high": 0, "medium": 1, "low": 2}.get(task.get("priority"), 1),
+            task.get("masteryScore", 50),
+            bool(prioritize_point and task.get("knowledgePointId") != prioritize_point))
+
+
 def fit_plan_to_budget(old_plan: dict, available_minutes: int, prioritize_point=None, *, allocate_extra=True) -> dict:
     if isinstance(available_minutes, bool) or not isinstance(available_minutes, int) or not 0 <= available_minutes <= 1440:
         raise ValueError("available_minutes must be an integer between 0 and 1440")
@@ -66,12 +76,7 @@ def fit_plan_to_budget(old_plan: dict, available_minutes: int, prioritize_point=
     tasks = list(candidates.values())
     completed = [t for t in tasks if t.get("status") == "completed"]
     pending = [t for t in tasks if t.get("status") != "completed"]
-    pending.sort(key=lambda t: (0 if t.get('status') in ('running', 'in_progress') else
-                               1 if t.get('source') == 'ddl' else 2,
-                               t.get('dueAt') or t.get('dueDate') or '9999',
-                               {'high': 0, 'medium': 1, 'low': 2}.get(t.get('priority'), 1),
-                               t.get('masteryScore', 50),
-                               bool(prioritize_point and t.get('knowledgePointId') != prioritize_point)))
+    pending.sort(key=lambda t: budget_order(t, prioritize_point))
     base_total = sum(t.get('baseDurationMinutes', t.get('durationMinutes', 0)) for t in pending if type(t.get('durationMinutes')) is int and t['durationMinutes'] > 0)
     for t in pending:
         if type(t.get('durationMinutes')) is int and t['durationMinutes'] > 0:

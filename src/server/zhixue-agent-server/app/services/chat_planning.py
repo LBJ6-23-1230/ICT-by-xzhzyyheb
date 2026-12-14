@@ -4,7 +4,7 @@ import re
 import unicodedata
 from datetime import timedelta
 
-from app.services.ict_context import latest_plan, point_evidence, today
+from app.services.ict_context import latest_plan, point_evidence, study_courses, today
 from app.tools.time_budget import fit_plan_to_budget
 
 
@@ -18,6 +18,14 @@ _PLAN = re.compile(r"(?:怎么|如何)(?:来)?复习|(?:复习|预习|学习)计
                    r"(?:复习|预习|学习)(?:.{0,10})?(?:怎么安排|如何安排|安排一下)|"
                    r"(?:复习|预习)(?:些|一下)?(?:什么|哪些)|"
                    r"(?:今天|今晚|这周|本周).{0,6}(?:学什么|学哪些)")
+_PRIORITY_PLAN = re.compile(
+    r"(?:现在|今天|下午|今晚|我|^)(?:应该|该|要|可以)?(?:优先|先)(?:做|学|复习)(?:什么|啥|哪)"
+    r"|(?:现在|今天|下午|今晚)(?:应该|该|要|可以)?(?:做什么|干什么|怎么安排|怎么学)"
+    r"|(?:课程|ddl|截止|优先级|作业).{0,24}(?:安排任务|安排一下|排计划|排个计划|怎么排|先做哪|安排复习|帮我排|安排学习|排任务|安排个计划)"
+    r"|(?:帮我|给我|今天|下午|现在)(?:按.{0,16})?(?:安排任务|排个计划|排一下任务)"
+    r"|(?:按|根据).{0,16}(?:ddl|截止日期|优先级).{0,8}(?:排|规划)", re.I)
+_TIME_PREFIX = re.compile(r"(?:我)?(?:一整个|整个|今天|今天的|这)?(?:上午|下午|晚上|今晚|早上|中午)"
+                          r"(?:有空|有时间|有|空闲|可用|能用|能学)?[, ]*(?:大概|约|大约|差不多)?")
 _PERIOD = re.compile(r"这周|本周|这一周|这个星期|今天|今晚")
 _GOAL = re.compile(
     r"^(?:(?:我|这周|本周|这个星期|今天|今晚|现在|想|打算|要|先|该|重点|就)\s*){0,5}"
@@ -80,8 +88,9 @@ def planning_turn(message, previous, *, available_minutes=None, course_names=())
     bare_time = False
     if duration and content[duration.end():].strip(" 。!?") in ("", "吧", "呢", "左右", "了"):
         prefix = content[:duration.start()].strip()
-        bare_time = _BARE_TIME.fullmatch(prefix) or (previous and _PLAN_TIME_CHANGE.fullmatch(prefix))
-    plan_request = bool(_PLAN.search(content))
+        bare_time = _BARE_TIME.fullmatch(prefix) or _TIME_PREFIX.fullmatch(prefix) or (previous and _PLAN_TIME_CHANGE.fullmatch(prefix))
+    priority_request = bool(_PRIORITY_PLAN.search(content)) and not _OTHER_TASK.search(content)
+    plan_request = bool(_PLAN.search(content) or priority_request)
     if previous and duration and re.fullmatch(r"(?:我)?(?:只有|还有|有|剩下)?(?:\d+|[一二三四五六七八九十两]+)(?:个)?(?:小时|分钟)(?:时间)?[。!?]?", content):
         bare_time = True
     if previous and content.strip("。!?") in course_names:
@@ -92,6 +101,11 @@ def planning_turn(message, previous, *, available_minutes=None, course_names=())
         return message, {}
 
     state = dict(previous)
+    if priority_request:
+        state.pop("goal", None)
+        state.pop("course", None)
+        if "现在" in content or "下午" in content or not state.get("period"):
+            state["period"] = "今天"
     period = _PERIOD.search(content)
     if period:
         state["period"] = "今天" if period.group() in ("今天", "今晚") else "本周"
@@ -106,12 +120,14 @@ def planning_turn(message, previous, *, available_minutes=None, course_names=())
     if state.get("minutes") is not None:
         query += f"{period or '本次'}共可用{state['minutes']}分钟。"
     else:
-        query += "我还没有提供可用时长，请先询问。"
+        query += "请先指出最应优先处理的事项。"
+    query += "请读取当前账号已有课程、考试日期、作业截止时间和优先级，不要重复询问已提供的信息。"
     return query, {**state, "active": True}
 
 
 def _review_tasks(repo, owner, plan, *, goal, course, period):
     from app.services.study_import import deadline_id
+    from app.services.chat_facts import active_deadlines
 
     current = today()
     end = (current + timedelta(days=6 - current.weekday())).isoformat() if period == "本周" else None
@@ -127,6 +143,10 @@ def _review_tasks(repo, owner, plan, *, goal, course, period):
 
     for row in [*(plan.get("tasks") or []), *(plan.get("unscheduledTasks") or [])]:
         if not isinstance(row, dict):
+            continue
+        # A pending web task is a snapshot of a DDL. Rebuild it below from
+        # the live record, including any priority, date or title edits.
+        if row.get("sourceDeadlineId") and row.get("status") == "pending":
             continue
         point_id = str(row.get("knowledgePointId") or "")
         task_id = row.get("taskId") or (f"task-{point_id}" if point_id else None)
@@ -172,9 +192,8 @@ def _review_tasks(repo, owner, plan, *, goal, course, period):
 
     known_deadlines = {(row.get("knowledgePointName"), row.get("sourceCourse"), row.get("dueDate"))
                        for row in tasks.values()}
-    for row in repo.list("deadlines"):
-        if row.get("userId") != owner or row.get("completedAt"):
-            continue
+    courses = {c["courseName"]: c for c in study_courses(repo, owner, profile)}
+    for row in active_deadlines(repo, owner):
         title = row.get("title")
         due, source_course = row.get("dueDate"), row.get("courseName")
         if not title or not due or (end and due[:10] > end):
@@ -182,13 +201,63 @@ def _review_tasks(repo, owner, plan, *, goal, course, period):
         key = deadline_id(f"{owner}:{due}:{title[:40]}")
         if (title, source_course, due[:10]) in known_deadlines or not matches(title, source_course, key):
             continue
+        known_deadlines.add((title, source_course, due[:10]))
         estimate = row.get("estimatedMinutes")
         needs_estimate = type(estimate) is not int or estimate <= 0
-        tasks.setdefault(key, dict(taskId=key, knowledgePointId=key, source="ddl", priority="high",
+        tasks.setdefault(key, dict(taskId=key, knowledgePointId=key, source="ddl", priority=row.get("priority"),
             knowledgePointName=f"确认要求和预计用时 · {title}" if needs_estimate else title,
             sourceCourse=source_course or "", dueDate=due, status="pending",
             durationMinutes=15 if needs_estimate else estimate))
+    # An exam is actionable even for older courses without any imported points.
+    undated = {}
+    for name, info in courses.items():
+        exam = str(info.get("examDate") or "")[:10]
+        if not matches(name, name, "") or (exam and exam < current.isoformat()):
+            continue
+        if (end and exam and exam > end) or any(
+                t.get("sourceCourse") == name and (not exam or t.get("source") != "ddl")
+                for t in tasks.values()):
+            continue
+        key = "review-" + deadline_id(f"{owner}:{name}:{exam}")
+        target = tasks if exam else undated
+        target[key] = dict(taskId=key, knowledgePointId=key, source="exam_review", sourceCourse=name,
+                          knowledgePointName=("考前复习" if exam else "梳理课程重点") + " · " + name,
+                          status="pending", durationMinutes=15)
+    if not tasks:
+        tasks = undated
+    ranks = {"高": "high", "中": "medium", "低": "low"}
+    for task in tasks.values():
+        info = courses.get(task.get("sourceCourse"), {})
+        priority = (task.get("priority") if task.get("source") == "ddl" else None) or info.get("priority") or task.get("priority")
+        priority = str(priority or "")
+        task["priority"] = ranks.get(priority, priority if priority in ranks.values() else "medium")
+        exam = str(info.get("examDate") or "")[:10]
+        if task.get("source") != "ddl" and exam >= current.isoformat() and not task.get("dueDate"):
+            task.update(dueDate=exam, examDate=exam)
     return [tasks[key] for key in sorted(tasks)]
+
+
+def _task_label(task):
+    name = task["knowledgePointName"]
+    course = task.get("sourceCourse")
+    if course and course not in name:
+        name = course + " · " + name
+    facts = []
+    if task.get("examDate"):
+        facts.append(task["examDate"] + "考试")
+    elif task.get("dueDate"):
+        facts.append(task["dueDate"][:10] + "截止")
+    if course or facts:
+        facts.append({"high": "高", "medium": "中", "low": "低"}[task["priority"]] + "优先级")
+    return name + ("（" + "，".join(facts) + "）" if facts else "")
+
+
+def first_action(repo, owner, **filters):
+    tasks = _review_tasks(repo, owner, latest_plan(repo, owner) or {}, **filters)
+    if not tasks:
+        return ""
+    from app.tools.time_budget import budget_order
+    return "建议先做" + _task_label(min(tasks, key=budget_order)) + "。"
 
 
 def review_plan(repo, owner, minutes, *, goal="", course="", period="", prioritize_point=None):
@@ -207,7 +276,7 @@ def review_plan(repo, owner, minutes, *, goal="", course="", period="", prioriti
         return dict(plan=fitted, changed=False, budgetSummary=summary, status="no_study_records",
                     reply=header + "当前还没有可用于安排的任务或知识点。可以先添加课程的知识点，或导入资料并确认提取的知识点。")
     lines = [header, f"已安排 {summary['scheduledMinutes']} 分钟。"]
-    lines.extend(f"{index}. {task['knowledgePointName']} · {task['durationMinutes']} 分钟"
+    lines.extend(f"{index}. {_task_label(task)} · {task['durationMinutes']} 分钟"
                  for index, task in enumerate(fitted["tasks"], 1))
     if fitted["unscheduledTasks"]:
         titles = "、".join(task["knowledgePointName"] for task in fitted["unscheduledTasks"][:4])

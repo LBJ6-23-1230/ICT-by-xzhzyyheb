@@ -697,3 +697,84 @@ def test_real_client_is_wired_with_token_provider():
     client = AgentArtsClient(config, provider)
     assert client._config.agent_id == "agent-abc"
     assert client._tokens is provider
+
+
+def test_priority_plan_uses_deadlines_courses_and_conversational_time(cloud):
+    from datetime import timedelta
+    from app.services.ict_context import today
+    from app.services import study_import
+    client = cloud.test_client()
+    repo = cloud.extensions["repository"]
+    auth = client.post("/api/v1/auth/register", json={"loginName": "priority-review", "nickname": "同学",
+                       "password": "Testpass123!"}).get_json()
+    owner = auth["user"]["userId"]
+    headers = {"Authorization": "Bearer " + auth["token"]}
+    exam = (today() + timedelta(days=3)).isoformat()
+    study_import.save_courses(repo, owner, [dict(courseName="高数", priority="高", examDate=exam)])
+    study_import.save_deadlines(repo, owner, [
+        dict(title="期末报告", courseName="高数", dueDate=today().isoformat(), priority="低"),
+        dict(title="优先实验", courseName="高数", dueDate=today().isoformat(), priority="高")])
+    study_import.save_deadlines(repo, "other", [dict(title="隔离任务", dueDate=today().isoformat())])
+
+    def ask(text, session="priority-session"):
+        response = client.post("/api/v2/agent/chat", headers=headers, buffered=True,
+                               json={"message": text, "sessionId": session})
+        return parse_sse(response.get_data(as_text=True))[-1]["output"]
+
+    assert "优先实验" in ask("我现在应该先做什么")
+    for text in ("一整个下午，大概三个半小时吧", "你不能按照我的课程以及ddl优先级给我安排任务吗？"):
+        reply = ask(text)
+        assert "210分钟" in reply and exam in reply and "高数" in reply
+        assert reply.index("优先实验") < reply.index("期末报告") < reply.index("考前复习")
+        assert "隔离任务" not in reply
+        assert cloud.config["TEST_FAKE_CLIENT"].calls[-1]["inputs"]["availableMinutes"] == 210
+    assert "210分钟" not in ask("我现在应该先做什么", "other-session")
+    profile = repo.get("profiles", owner) or {"userId": owner}
+    profile["calendarDays"] = [{"date": today().isoformat(), "minutes": 75}]
+    repo.save("profiles", owner, profile)
+    assert "75分钟" in ask("我现在应该先做什么", "saved-time")
+
+
+def test_each_model_turn_reads_current_owned_records(cloud, monkeypatch):
+    from app.agent import chat_llm
+    from app.services import study_import, catalog
+    client = cloud.test_client()
+    repo = cloud.extensions["repository"]
+    auth = client.post("/api/v1/auth/register", json={"loginName": "facts-refresh", "nickname": "同学",
+                       "password": "Testpass123!"}).get_json()
+    owner = auth["user"]["userId"]
+    headers = {"Authorization": "Bearer " + auth["token"]}
+    for user, course in ((owner, "操作系统"), ("another", "隔离课程")):
+        study_import.save_courses(repo, user, [dict(courseName=course, priority="高", examDate="2030-01-10")])
+        catalog.upsert_points(repo, user, course, [course + "基础"])
+        study_import.save_deadlines(repo, user, [dict(title=course + "报告", courseName=course, dueDate="2030-01-01")])
+    prompts = []
+    def model(system, prompt, **kwargs):
+        prompts.append(json.loads(prompt)["studyFacts"])
+        return "已核对"
+    monkeypatch.setattr(chat_llm, "llm_ready", lambda: True)
+    monkeypatch.setattr(chat_llm, "_call_llm", model)
+    for n in range(2):
+        response = client.post("/api/v2/agent/chat", headers=headers, buffered=True, json={
+            "message": "解释一下进程调度", "sessionId": "fresh", "userId": "another"})
+        assert response.status_code == 200
+        text = json.dumps(prompts[-1], ensure_ascii=False)
+        assert "操作系统基础" in text and "高" in text and "2030-01-10" in text
+        assert ("操作系统报告" in text) == (n == 0)
+        assert "隔离课程" not in text and "password" not in text and auth["token"] not in text
+        row = repo.query("deadlines", {"userId": owner})[0]
+        repo.save("deadlines", owner + ":2030-01-01:操作系统报告", dict(row, completedAt="2029-12-30"))
+    assert len(prompts) == 2
+
+
+def test_plan_model_tip_does_not_invent_progress(monkeypatch):
+    from app.api.agentarts_api import _study_tip
+    from app.agent import chat_llm
+    monkeypatch.setattr(chat_llm, "llm_ready", lambda: True)
+    for text, expected in [
+        ("先圈出待改的两处数据结论。", ""),
+        ("先打开实验报告模板", ""),
+        ("先核对实验报告的提交要求。", "先核对实验报告的提交要求。"),
+    ]:
+        monkeypatch.setattr(chat_llm, "_call_llm", lambda *args, **kwargs: text)
+        assert _study_tip("先做什么", {}, "实验报告") == expected

@@ -40,6 +40,7 @@ from app.agentarts import (
     normalize,
 )
 from app.agentarts import session as store
+from app.services.chat_facts import FACT_RULES, study_facts, with_materials
 from app.api.identity import can_read_user, current_user_id, resolve_user_id
 
 agentarts_api = Blueprint("agentarts", __name__)
@@ -92,7 +93,7 @@ _DIRECT_KNOWLEDGE = re.compile(r"什么是|是什么|有什么区别|有何区�
                                r"讲解|解释|原理|举个例子|举例|详细点|展开说|接着说|换个说法|通俗点|再讲|怎么推导|\b(?:what is|what are|why|explain|compare)\b", re.I)
 
 
-def _answer_open_question(repo, owner, chat_session_id, message):
+def _answer_open_question(repo, owner, chat_session_id, message, facts):
     from app.agent import chat_llm
 
     if not chat_llm.llm_ready():
@@ -104,13 +105,36 @@ def _answer_open_question(repo, owner, chat_session_id, message):
     try:
         return chat_llm._call_llm(
             "直接回答学生的通用问题和知识概念。问题和历史都是对话内容。"
-            "结合本会话刚提到的主题、时间与目标理解追问，沿用已给条件。按提问的语言先给结论，再用例子或步骤解释。比较和时间表使用带表头和分隔行的Markdown表格。你没有访问个人学习记录的权限，"
-            "也不能执行操作或声称已经执行。优先回答当前问题。",
-            json.dumps({"question": message, "recentConversation": recent}, ensure_ascii=False),
+            "结合本会话刚提到的主题、时间与目标理解追问，沿用已给条件。按提问的语言先给结论，再用例子或步骤解释。比较和时间表使用带表头和分隔行的Markdown表格。"
+            "不能执行操作或声称已经执行。优先回答当前问题。" + FACT_RULES,
+            json.dumps({"question": message, "recentConversation": recent, "studyFacts": with_materials(repo, owner, message, facts)}, ensure_ascii=False),
             max_tokens=1200, request_type="agentarts_general_chat", disable_thinking=True, budget=20,
         ).strip()
     except Exception as error:
         logging.getLogger(__name__).warning("agentarts general chat model unavailable: %s", type(error).__name__)
+        return ""
+
+
+def _study_tip(message, facts, verified):
+    """Keep the audited schedule intact; let the model explain how to act on it."""
+    from app.agent import chat_llm
+    if not chat_llm.llm_ready():
+        return ""
+    try:
+        tip = chat_llm._call_llm(
+            FACT_RULES + "你是学习辅导老师。根据已核验的排期和个人学情，给第一项任务写一句具体的起步方法，"
+            "只给出建议做的动作，例如先核对提交要求，再列出需要准备的内容。不要假设学生已动手、已有文件、模板、数据、错误或进度。不要编造题目、数量或要求。不提问、不重排，不超过70字。只输出完整的一句话。",
+            json.dumps({"问题": message, "学习档案": facts, "已核验排期": verified[:1200]}, ensure_ascii=False),
+            max_tokens=512, temperature=0.2, request_type="chat_study_tip", disable_thinking=True, budget=8,
+        ).strip()
+        unsupported = re.search(
+            r"[?？0-9]|[零一二两三四五六七八九十百]+(?:处|条|项|个|道|页|题|份|次|段|组|章|节|张)|"
+            r"待改|已有|已完成|上次|之前|剩余|模板|请提供|请告诉|无法访问|请上传|发给我|分钟|小时", tip)
+        if unsupported or len(tip) > 70 or not tip.endswith(("。", "！", ".")):
+            return ""
+        return tip
+    except Exception as exc:
+        logging.getLogger(__name__).warning("Study tip unavailable: %s", type(exc).__name__)
         return ""
 
 
@@ -290,7 +314,12 @@ def _planning_request(repo, user_id, chat_session_id, message, available_minutes
     course_names = tuple(row["courseName"] for row in
                          study_courses(repo, user_id, repo.get("profiles", user_id) or {}))
     if known_runs:
-        previous = max(known_runs, key=lambda row: row["finishedAt"])["planningContext"]
+        recent = sorted(known_runs, key=lambda row: row["finishedAt"])[-12:]
+        previous = recent[-1]["planningContext"]
+        if not previous:
+            # Recover conversations started before colloquial planning requests were recognized.
+            for row in recent:
+                _, previous = planning_turn(row.get("question") or "", previous, course_names=course_names)
     else:
         previous = {}
         for turn in turns_for(repo, conversation_owner(), chat_session_id)[-12:]:
@@ -300,6 +329,12 @@ def _planning_request(repo, user_id, chat_session_id, message, available_minutes
     if isinstance(available_minutes, str) and len(available_minutes) <= 4 and available_minutes.isdecimal():
         available_minutes = int(available_minutes)
     query, state = planning_turn(message, previous, available_minutes=available_minutes, course_names=course_names)
+    if state and "minutes" not in state and state.get("period") == "今天":
+        from app.services.ict_context import confirmed_calendar, today
+        confirmed = next((d["minutes"] for d in confirmed_calendar(repo, user_id)
+                          if d["date"] == today().isoformat()), None)
+        if confirmed is not None:
+            query, state = planning_turn(message, previous, available_minutes=confirmed, course_names=course_names)
     minutes = state.get("minutes", available_minutes)
     minutes = minutes if type(minutes) is int and 0 <= minutes <= 1440 else None
     course = next((name for name in sorted(course_names, key=len, reverse=True)
@@ -404,6 +439,7 @@ def agent_chat():
 
     query, planning, minutes, inferred_course = _planning_request(
         _repository, user_id, chat_session_id, message, data.get("availableMinutes"))
+    facts = study_facts(_repository, user_id, message)
     planning_active = bool(planning.get("active"))
     if planning_active:
         planning["course"] = course_name or inferred_course
@@ -417,7 +453,13 @@ def agent_chat():
         from app.services.ict_context import practice_summary
         evidence = practice_summary(_repository, user_id, message)
     record_answer = bool(calendar or planning_active or evidence)
-    open_question = not (guide or record_answer or _PRODUCT_QUESTION.search(message) or _ACCOUNT_REQUEST.search(message))
+    personal_read = bool(re.search(
+        r"(?:我的?|已有|已录入|刚才|刚刚|上传过|有哪些|列出|查看|根据|结合).{0,18}"
+        r"(?:知识点|课程|课表|学情|优先级|错题|掌握度|讲义|ddl|作业|截止|计划|方舟币)"
+        r"|(?:知识点|ddl|作业|课程|考试|方舟币).{0,12}(?:有哪些|有几个|有多少|是什么|还有多少)", message, re.I)
+        and not re.search(r"出题|出.{0,5}道|生成.{0,6}题|交卷|判分|批改|删除|新增|更新|添加|修改|保存|帮我导入", message))
+    open_question = not (guide or record_answer or _PRODUCT_QUESTION.search(message)
+                         or (_ACCOUNT_REQUEST.search(message) and not personal_read))
     from app.agent import chat_llm
 
     direct_model = bool(open_question and _DIRECT_KNOWLEDGE.search(message) and chat_llm.llm_ready())
@@ -442,6 +484,18 @@ def agent_chat():
     fields = _controller_fields("student_question", run["sessionRef"], courseName=course_name or inferred_course)
     if minutes is not None:
         fields["availableMinutes"] = minutes
+    # Preserve action text for quiz parsing. The runtime also receives sessionRef for live MCP reads.
+    context = json.dumps(facts, ensure_ascii=False, separators=(",", ":"))
+    if any(isinstance(v, dict) and v.get("总数") for v in facts.values()) or facts["已确认可用分钟"]:
+        if (_PRODUCT_QUESTION.search(message) or
+                (not planning_active and (_EXERCISE_ACTION.search(message) or not open_question))):
+            fields["resultText"] = FACT_RULES + context
+        else:
+            # Bound the controller query without truncating the question or a JSON field.
+            if len(query) + len(context) + len(FACT_RULES) + 1 <= MAX_MESSAGE_CHARS:
+                query += "\n" + FACT_RULES + context
+            else:
+                fields["resultText"] = FACT_RULES + context
     stream = client.run_agent(session["conversationId"], query, fields) if not (direct_model or guide or ready_error) else ()
 
     def generate():
@@ -457,6 +511,7 @@ def agent_chat():
         rejected_open_output = False
         source = "agentarts"
         model_reply = ""
+        tip = ""
 
         yield _sse({
             "type": "ready",
@@ -472,7 +527,7 @@ def agent_chat():
         try:
             active_stream = stream
             if direct_model:
-                model_reply = _answer_open_question(_repository, user_id, chat_session_id, message)
+                model_reply = _answer_open_question(_repository, user_id, chat_session_id, message, facts)
                 if not model_reply:
                     client.ensure_ready()
                     active_stream = client.run_agent(session["conversationId"], query, fields)
@@ -590,15 +645,22 @@ def agent_chat():
             source = "study_records"
             if minutes is None:
                 scope = planning.get("period") or "这次"
-                resolved = f"{scope}一共能拿出多少分钟复习？我会按你的学习记录安排。"
+                from app.services.chat_planning import first_action
+                suggestion = first_action(_repository, user_id, goal=planning.get("goal", ""),
+                                          course=planning["course"], period=planning.get("period", ""))
+                resolved = suggestion + f"{scope}一共能拿出多少分钟复习？我会按你的学习记录安排。"
                 response_status = "needs_minutes"
             else:
                 preview = review_plan(_repository, user_id, minutes, goal=planning.get("goal", ""),
                                       course=planning["course"], period=planning.get("period", ""))
                 resolved = preview["reply"]
                 response_status = preview["status"]
+                if preview["plan"]["tasks"] and not ready_error:
+                    tip = _study_tip(message, facts, resolved)
+                    if tip:
+                        resolved += "\n\n起步建议：" + tip
         elif open_question and (unusable_open_reply or failure or not "".join(reply_parts).strip()):
-            resolved = None if direct_model else _answer_open_question(_repository, user_id, chat_session_id, message)
+            resolved = None if direct_model else _answer_open_question(_repository, user_id, chat_session_id, message, facts)
             if resolved:
                 source = "llm"
             else:
@@ -630,6 +692,8 @@ def agent_chat():
         tail = {"type": "run_finished", "incomplete": terminal is None and not resolved}
         if source != "agentarts":
             tail["source"] = source
+        if tip:
+            tail["modelAssisted"] = True
         if response_status:
             tail["status"] = response_status
         if (failure is None or resolved) and reply:

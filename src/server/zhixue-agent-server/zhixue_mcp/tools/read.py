@@ -61,8 +61,9 @@ def get_learning_context(arguments: dict, ctx) -> dict:
 
     # 课程表与 DDL：排计划必须先知道"什么时候有课、什么时候交作业"。
     # 复用同一个工具返回，避免新增工具导致平台侧 schema 再刷新一次。
-    from app.services import ict_context, study_import
-    deadlines = study_import.upcoming(ctx.repository, user_id, limit=8)
+    from app.services import ict_context
+    from app.services.chat_facts import active_deadlines
+    deadlines = active_deadlines(ctx.repository, user_id)
     as_of, courses = ict_context.exam_calendar(ctx.repository, user_id, profile)
 
     return envelope.ok({
@@ -72,8 +73,13 @@ def get_learning_context(arguments: dict, ctx) -> dict:
         "examDate": profile.get("examDate") or "",
         "freeTimeSlots": profile.get("freeTimeSlots") or [],
         "profileVersion": profile.get("profileVersion"),
-        # 最近 8 条 DDL（按截止日期升序）；daysLeft 为负表示已过期
-        "deadlines": deadlines,
+        # 最近 20 条 DDL（按截止日期升序）；daysLeft 为负表示已过期
+        "deadlines": deadlines[:20],
+        "knowledgePoints": [
+            {key: row.get(key) for key in ("knowledgePointName", "sourceCourse", "masteryScore", "assessed")}
+            for row in mastery[:80]
+        ],
+        "knowledgePointCount": len(mastery),
         "deadlineCount": len(deadlines),
         "courses": courses,
         "weakPoints": [

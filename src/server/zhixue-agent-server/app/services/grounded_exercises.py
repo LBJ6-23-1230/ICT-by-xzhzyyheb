@@ -29,18 +29,23 @@ def retrieve(repository, owner, point, kb_id, document_id=""):
     if document_id and document_id not in documents:
         return None, "NOT_FOUND"
     hits = _matching_chunks(repository, owner, point, kb_id, documents, document_id, limit=3)
+    sources = _as_sources(hits, documents)
+    return sources, "" if sources else "INSUFFICIENT_MATERIALS"
+
+
+def _as_sources(hits, documents):
     sources = []
     for chunk in hits:
         doc = documents[chunk["documentId"]]
         sources.append({"chunkId": chunk["chunkId"], "documentId": doc["documentId"],
-                        "kbId": kb_id, "fileName": doc["fileName"],
+                        "kbId": doc["kbId"], "fileName": doc["fileName"],
                         "headingPath": chunk.get("headingPath", ""),
                         "chunkIndex": chunk.get("index", 0),
                         "contentHash": content_hash(chunk["text"]),
                         "parsedAt": doc.get("parsedAt", ""), "text": chunk["text"],
                         "fileSha256": doc.get("sha256", ""),
                         "extractionVersion": doc.get("extractionVersion", 1)})
-    return sources, "" if sources else "INSUFFICIENT_MATERIALS"
+    return sources
 
 
 def _has_body(chunk, document):
@@ -158,7 +163,71 @@ def _reject(step: str, detail: str = ""):
     return []
 
 
-def generate(point, count, sources, *, strict: bool = False):
+def course_sources(repository, owner, kb_id):
+    """Read only ready lecture text in the authenticated course."""
+    kb = repository.get("knowledge_bases", kb_id) or {}
+    if kb.get("userId") != owner:
+        return []
+    scope = {"userId": owner, "kbId": kb_id}
+    documents = {d["documentId"]: d for d in repository.query("documents", scope)
+                 if d.get("status") == "ready" and d.get("userId") == owner and d.get("kbId") == kb_id}
+    chunks = [c for c in repository.query("chunks", scope)
+              if c.get("documentId") in documents and c.get("userId") == owner and c.get("kbId") == kb_id
+              and _has_body(c, documents[c["documentId"]])]
+    chunks.sort(key=lambda c: (c.get("index", 0), c["documentId"]))
+    return _as_sources(chunks, documents)
+
+
+def generate(point, count, sources, *, strict=False):
+    """Generate small batches and keep only distinct, verbatim-supported items."""
+    from concurrent.futures import ThreadPoolExecutor
+    from contextvars import copy_context
+    wanted = min(count, 10)
+    if not sources or wanted <= 0:
+        return []
+    if wanted < 5:
+        return _batch(point, wanted, sources, strict=strict)
+    # Give each call different evidence. Don't pad sparse handouts.
+    parts = []
+    seen = set()
+    for src in sources:
+        for sentence in re.split(r"(?<=[。！？；])|\n+", src["text"]):
+            sentence = sentence.strip()
+            key = re.sub(r"\s+", "", sentence)
+            if len(key) >= 8 and key not in seen:
+                seen.add(key)
+                parts.append(dict(src, text=sentence))
+    if not parts:
+        return []
+    groups = min((wanted + 2) // 3, len(parts))
+    with ThreadPoolExecutor(max_workers=groups) as pool:
+        jobs = []
+        for i in range(groups):
+            subset = parts[i::groups][:16]
+            # Adjacent sentences from one source keep their original chunk identity.
+            by_chunk = {}
+            for part in subset:
+                by_chunk.setdefault(part["chunkId"], []).append(part["text"])
+            chosen = [dict(src, text="\n".join(by_chunk[src["chunkId"]])) for src in sources
+                      if src["chunkId"] in by_chunk]
+            size = min(len(subset), wanted // groups + int(i < wanted % groups))
+            jobs.append(pool.submit(copy_context().run, _batch, point, size, chosen, strict=True))
+    originals = {s["chunkId"]: s["text"] for s in sources}
+    items, stems, quotes = [], set(), set()
+    for job in jobs:
+        for item in job.result():
+            quote = item["supportingQuote"]
+            stem = re.sub(r"\s+", "", item["stem"])
+            key = re.sub(r"\s+", "", quote)
+            if stem in stems or key in quotes or not any(quote in originals[s["chunkId"]] for s in item["sources"]):
+                continue
+            stems.add(stem)
+            quotes.add(key)
+            items.append(item)
+    return items[:wanted]
+
+
+def _batch(point, count, sources, *, strict: bool = False):
     LAST_REJECT.update({"step": "", "detail": ""})
     if not knowledge.valid_knowledge_term(point) or not exercise_gen.generation_available():
         return _reject("precheck", "知识点不合法或生成能力不可用")
@@ -175,8 +244,8 @@ def generate(point, count, sources, *, strict: bool = False):
               "这类自我说明，直接讲知识本身；"
               "④ 120 字以内，可以分 2-3 句。"
               "每题 sourceIds 必须引用资料里的真实 sourceId（1~3 个）。"
-              "supportingQuote 可省略——服务端会按 sourceIds 自行截取原文，你不必复述资料。"
-              "材料不足就返回空 exercises，禁止编造出处。"
+              "每题必须给出supportingQuote，逐字复制一段8至160字的连续原文，能直接支持正确答案。每题一个不同的考点，知识点名称topic从引文中摘取。"
+              "不足时只出有依据的所有题目，不重复、不可凑数。无可用内容才返回空数组。"
               # 第一轮被"选项重复/题干重复"驳回时，补一句更硬的约束重试一次：
               # 模型第一次常给出同义改写的选项（如"左根右"和"中序遍历"）。
               + ("【重要】上一轮生成的题目出现重复：四个选项必须互不相同，"
@@ -184,7 +253,7 @@ def generate(point, count, sources, *, strict: bool = False):
                  if strict else "")
               + "只输出 JSON: {\"exercises\":[{\"stem\":\"...\",\"options\":[\"A. ...\","
               "\"B. ...\",\"C. ...\",\"D. ...\"],\"answer\":\"A\",\"explanation\":\"...\","
-              "\"sourceIds\":[\"真实切片ID\"]}]}\n资料JSON："
+              "\"topic\":\"原文术语\",\"supportingQuote\":\"连续原文\",\"sourceIds\":[\"真实切片ID\"]}]}\n资料JSON："
               + json.dumps(context, ensure_ascii=False))
     try:
         content = chat_llm._call_llm(
@@ -198,7 +267,7 @@ def generate(point, count, sources, *, strict: bool = False):
             # 这里给足空间，宁可慢一点也不要空手而归。
             max_tokens=min(8000, 2400 + wanted * 1200),
             response_json=True,
-            request_type="grounded_exercise")
+            request_type="grounded_exercise", budget=55)
         parsed = chat_llm.extract_json(content)
         rows = parsed.get("exercises") if isinstance(parsed, dict) else None
         # 允许少于请求数量：模型给 2 道通过校验的题，比一道不给有用。
@@ -206,7 +275,7 @@ def generate(point, count, sources, *, strict: bool = False):
         if not isinstance(rows, list) or not rows:
             # 推理模型偶发"全是思考、没有正文"，重试一次通常就好。
             if not strict:
-                return generate(point, count, sources, strict=True)
+                return _batch(point, count, sources, strict=True)
             return _reject("count", "期望 %d 道，实际 %s" % (
                 wanted, len(rows) if isinstance(rows, list) else "非数组"))
         if len(rows) > wanted:
@@ -217,43 +286,29 @@ def generate(point, count, sources, *, strict: bool = False):
         for index, row in enumerate(rows):
             if not isinstance(row, dict) or not isinstance(row.get("options"), list) or any(
                     not isinstance(option, str) for option in row["options"]):
-                return _reject("options_type", "第 %d 题选项不是字符串数组" % (index + 1))
+                continue
             item = exercise_gen._normalize_item(row, point, index, nonce)
             if not item or item["stem"] in stems or not item["explanation"]:
-                if not strict:
-                    # 题干重复/结构不完整：带更硬的约束重试一次，而不是直接判失败。
-                    return generate(point, count, sources, strict=True)
-                return _reject("normalize", "第 %d 题结构不完整或题干重复" % (index + 1))
-            if not isinstance(row.get("answer"), str) or row["answer"].strip() not in "ABCD" or len(row["answer"].strip()) != 1:
-                return _reject("answer", "第 %d 题 answer 不是单个 A/B/C/D：%r" % (
-                    index + 1, row.get("answer")))
-            # _normalize_item 已统一校验四个选项。编程题中的标识符区分大小写。
+                continue
+            if not isinstance(row.get("answer"), str) or row["answer"].strip() not in ("A", "B", "C", "D"):
+                continue
             ids, quote = row.get("sourceIds"), row.get("supportingQuote")
-            # 引用 ID 必须真实存在：这是"有依据"的硬底线。
             if (not isinstance(ids, list) or not 1 <= len(ids) <= 3
                     or any(not isinstance(i, str) or i not in by_id for i in ids)
                     or len(set(ids)) != len(ids)):
-                return _reject("quote_ids", "第 %d 题引用了不存在的切片：%r" % (index + 1, ids))
-
-            # 引文优先采信模型的——但必须逐字出现在原文里。
-            # 校验不过就由服务端从切片里自己截：**引文不该由模型生成**，
-            # 否则它一润色就被判不合格，整批题作废（实测踩到过）。
+                continue
             quote_text = quote.strip() if isinstance(quote, str) else ""
-            if 8 <= len(quote_text) <= 400 and any(quote_text in by_id[i]["text"] for i in ids):
-                grounding = "model-quote-verified"
-            else:
-                source_text = str(by_id[ids[0]].get("text") or "").strip()
-                quote_text = source_text[:200]
-                grounding = "server-extracted"
-                if len(quote_text) < 8:
-                    return _reject("quote_short", "第 %d 题所引切片正文过短，无法作为依据" % (index + 1))
-
-            item.update({"source": "materials", "grounding": grounding,
-                         "sources": public_sources([by_id[i] for i in ids]),
-                         "supportingQuote": quote_text})
+            cited = [by_id[i] for i in ids if 8 <= len(quote_text) <= 400 and quote_text in by_id[i]["text"]]
+            if not cited or any(x["supportingQuote"] == quote_text for x in result):
+                continue
+            label = row.get("topic")
+            if isinstance(label, str) and 2 <= len(label) <= 40 and label in quote_text:
+                item["materialTopic"] = label
+            item.update({"source": "materials", "grounding": "model-quote-verified",
+                         "sources": public_sources(cited), "supportingQuote": quote_text})
             stems.add(item["stem"])
             result.append(item)
-        return result
+        return result or _reject("evidence", "无逐字匹配且结构有效的题目")
     except Exception as error:  # noqa: BLE001
         # API/network/malformed JSON all produce an explicit failure upstream.
         return _reject("exception", "%s: %s" % (type(error).__name__, error))

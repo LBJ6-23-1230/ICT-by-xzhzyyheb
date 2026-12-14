@@ -357,3 +357,12 @@ def test_short_lecture_requires_matching_sentence(lecture, question, valid):
     assert result["ok"] is valid, result
     if valid:
         assert lecture.get("exercises", "new-0")["sources"][0]["chunkId"] == "term14"
+
+
+def test_grounded_course_quiz_uses_user_size_not_fixed_workflow_count(lecture):
+    response = call(lecture, "create_grounded_exercise", sessionRef=SESSION_REF, count=3,
+                    topic="请根据「数据结构」课程讲义出10道题")
+    assert response["ok"], response
+    assert response["data"]["requestedCount"] == 10
+    assert response["data"]["pointSource"] == "course_materials"
+    assert all(row["userId"] == "u-unit" for row in lecture.list("exercises") if row.get("exerciseId", "").startswith("new-"))

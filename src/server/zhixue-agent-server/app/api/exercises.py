@@ -689,8 +689,8 @@ def _material_set(set_id, point, count):
 	owner = resolve_user_id(None)
 	kb_id = request.args.get("kbId", "").strip()
 	document_id = request.args.get("documentId", "").strip()
-	if not point or not valid_knowledge_term(point) or not kb_id or len(point) > 200 or len(kb_id) > 200 or len(document_id) > 200 or count > 6:
-		return jsonify({"errorCode": "BAD_REQUEST", "message": "资料题需指定知识点和资料库，题数为1至6", "details": None}), 400
+	if not point or not valid_knowledge_term(point) or not kb_id or len(point) > 200 or len(kb_id) > 200 or len(document_id) > 200 or count > 10:
+		return jsonify({"errorCode": "BAD_REQUEST", "message": "资料题需指定知识点和资料库，题数为1至10", "details": None}), 400
 	with PROFILE_LOCK, _repository.transaction():
 		kb = _repository.get("knowledge_bases", kb_id) or {}
 		if kb.get("userId") != owner:
@@ -711,6 +711,8 @@ def _material_set(set_id, point, count):
 	cache_key = exercise_cache.key(_repository, owner, f"{course}\0{target}\0{name}", count, grounding.public_sources(sources))
 	with exercise_cache.guard(cache_key):
 		items = exercise_cache.get(cache_key, _repository, request.args.getlist("excludeExerciseId"))
+		if items and any(q.get("grounding") != "model-quote-verified" for q in items):
+			items = None
 		if items is None:
 			items = [dict(item, knowledgePointId=target, knowledgePointName=name, courseName=course)
 			         for item in grounding.generate(name, count, sources)]
@@ -747,7 +749,7 @@ def get_exercise_sources(exercise_id):
 		sources = item.get("sources", [])
 		if not grounding.sources_current(_repository, owner, sources):
 			return jsonify({"errorCode": "SOURCE_UNAVAILABLE", "message": "原始资料已删除或变更，无法展示本题原文依据", "details": None}), 410
-		return jsonify({"exerciseId": exercise_id, "sources": [dict(s,
+		return jsonify({"exerciseId": exercise_id, "supportingQuote": item.get("supportingQuote", ""), "sources": [dict(s,
 			text=_repository.get("chunks", s["chunkId"])["text"]) for s in sources]})
 
 

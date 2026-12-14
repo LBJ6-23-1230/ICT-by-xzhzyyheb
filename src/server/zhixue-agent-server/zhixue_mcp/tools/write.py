@@ -139,6 +139,9 @@ _QUIZ_SUFFIX = re.compile(
 def _requested_term(topic: str, course: str) -> str:
     """Separate the requested subject from the document scope, question count and type."""
     text = topic[:500].strip()
+    if course:
+        text = text.replace("「" + course + "」", course)
+    text = re.sub(r"课程短测题(?:，并标注每题的讲义依据。?)?$", "题", text)
     # Keep a named handout as the subject if no more specific topic follows.
     text = re.sub(r"[，, ]*(?:并|且|请)?(?:标注|附上|给出|注明)(?:原文|出处|来源|页码)[。！!？?]*$", "", text)
     text = re.sub(rf"(?:出|来|生成){_QUIZ_COUNT}题[，, ]*(?:考查|考察|考|关于|围绕)", "", text)
@@ -452,12 +455,12 @@ def create_grounded_exercise(arguments: dict, ctx) -> dict:
     # 题量优先取"用户原话里的数字"（"出两道"），其次才是 count 参数。
     # 平台节点的 count 是固定值，用户说什么都不会变——所以以原话为准。
     try:
-        count = max(1, min(int(arguments.get("count") or 3), 5))
+        count = max(1, min(int(arguments.get("count") or 5), 10))
     except (TypeError, ValueError):
-        count = 3
+        count = 5
     spoken = _count_from_text(topic)
     if spoken:
-        count = max(1, min(spoken, 5))
+        count = max(1, min(spoken, 10))
 
     kb_id = str(arguments.get("kbId") or "").strip()
     if not kb_id:
@@ -482,9 +485,16 @@ def create_grounded_exercise(arguments: dict, ctx) -> dict:
     # 约定这些占位值等价于"未指定"，免得工作流为了绕开校验去编一个知识点。
     if point.casefold() in {"auto", "auto-detect", "auto_from_material", "自动", "自动选择"}:
         point = ""
+    library = ctx.repository.get("knowledge_bases", kb_id) or {}
+    course = library.get("courseName") if library.get("userId") == user_id else ""
+    broad = not point and count >= 5 and not _requested_term(topic, course or "")
+    if broad:
+        point = "课程讲义"
     point_source = "explicit"
     point_name = ""
-    if point:
+    if broad:
+        point_source = "course_materials"
+    elif point:
         # 显式指定也要过注册表：判分/错题才落回同一条掌握度
         try:
             point_name = _registry().name_of(ctx.repository, point, point)
@@ -514,7 +524,11 @@ def create_grounded_exercise(arguments: dict, ctx) -> dict:
     retrieval_term = point_name or point
 
     try:
-        sources, source_error = _retrieve_topic(module, ctx.repository, user_id, retrieval_term, kb_id)
+        if broad:
+            sources = module.course_sources(ctx.repository, user_id, kb_id)
+            source_error = "" if sources else "INSUFFICIENT_MATERIALS"
+        else:
+            sources, source_error = _retrieve_topic(module, ctx.repository, user_id, retrieval_term, kb_id)
     except ModuleNotFoundError as missing:
         # 出题链路里的题库读取会顺带导入 app.api（依赖 Flask）。
         # 与其抛 INTERNAL_ERROR，不如明确告诉运维该装什么。
@@ -568,6 +582,9 @@ def create_grounded_exercise(arguments: dict, ctx) -> dict:
 
     library = ctx.repository.get("knowledge_bases", kb_id) or {}
     course = library.get("courseName") if library.get("userId") == user_id else ""
+    if hasattr(module, "sources_current") and all("parsedAt" in row for row in sources):
+        if not module.sources_current(ctx.repository, user_id, sources):
+            return envelope.fail(envelope.INSUFFICIENT_MATERIALS, "讲义已更新，请重新出题。")
     public = []
     for item in exercises:
         if not isinstance(item, dict):
@@ -576,14 +593,17 @@ def create_grounded_exercise(arguments: dict, ctx) -> dict:
         if not exercise_id:
             continue
 
+        label = (item.get("materialTopic") or "课程讲义") if broad else retrieval_term
+        target = _name_to_point_id(ctx.repository, user_id, label) if broad else point
         # 关键：把生成的题目连同标准答案落库。
         # 不落库的话，判分时按 exerciseId 查不到 answerKey，只能返回 NOT_FOUND——
         # "出题"与"判分"之间的闭环就断了（实测踩到过）。
         record = {
             "exerciseId": exercise_id,
             "userId": user_id,
-            "knowledgePointId": point,
-            "knowledgePointName": retrieval_term,
+            "knowledgePointId": target,
+            "knowledgePointName": label,
+            "requestedCount": count,
             "courseName": course or "",
             "supportingQuote": item.get("supportingQuote") or "",
             "stem": item.get("stem") or "",
@@ -609,7 +629,8 @@ def create_grounded_exercise(arguments: dict, ctx) -> dict:
     return envelope.ok({"knowledgePointId": point,
                         "pointSource": point_source,
                         "exercises": public,
-                        "persisted": sum(1 for item in public),
+                        "requestedCount": count,
+                        "persisted": len(public),
                         "sources": module.public_sources(sources)
                         if hasattr(module, "public_sources") else []},
                        trace_id=envelope.new_trace_id())

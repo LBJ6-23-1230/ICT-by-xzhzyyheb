@@ -292,7 +292,7 @@ def test_invalid_grounding_is_rejected_without_fallback(setup, monkeypatch, muta
     assert setup[1].list("exercises") == []
 
 
-def test_unverified_quote_is_replaced_with_source_text(setup, monkeypatch):
+def test_unverified_quote_cannot_use_unrelated_source_prefix(setup, monkeypatch):
     captured = {}
 
     def model(system, prompt, **kwargs):
@@ -301,11 +301,8 @@ def test_unverified_quote_is_replaced_with_source_text(setup, monkeypatch):
         return json.dumps({"exercises": [dict(row(source), supportingQuote="不存在于任何上传资料中的引用内容")]})
 
     monkeypatch.setattr(chat_llm, "_call_llm", model)
-    item = generate(setup).get_json()["exercises"][0]
-    assert item["grounding"] == "server-extracted"
-    assert "supportingQuote" not in item
-    stored = setup[1].get("exercises", item["exerciseId"])
-    assert stored["supportingQuote"] == captured["source"]["text"].strip()[:200]
+    assert not generate(setup).get_json()["exercises"]
+    assert not setup[1].list("exercises")
 
 
 def test_model_unavailable_is_explicit(setup, monkeypatch):
@@ -359,6 +356,32 @@ def test_non_computer_course_supported(setup, monkeypatch):
     assert grounding.retrieve(repo, users[0][0], "后序遍历", kb, doc)[1] == "INSUFFICIENT_MATERIALS"
 
 
-@pytest.mark.parametrize("changes", [{"kbId": ""}, {"knowledgePointId": ""}, {"count": 7}, {"sourceMode": "typo"}])
+@pytest.mark.parametrize("changes", [{"kbId": ""}, {"knowledgePointId": ""}, {"count": 11}, {"sourceMode": "typo"}])
 def test_material_request_guards(setup, changes):
     assert generate(setup, **changes).status_code == 400
+
+
+@pytest.mark.parametrize("size", [5, 6, 7, 8, 9, 10])
+def test_lecture_quiz_size_and_verbatim_evidence(setup, monkeypatch, size):
+    def model(system, prompt, **kwargs):
+        chunks = json.loads(prompt.split("资料JSON：")[1])
+        result = []
+        for source in chunks:
+            for fact in source["text"].splitlines():
+                result.append(dict(row(source), stem=f"关于{fact[:5]}，哪项说法正确？", supportingQuote=fact))
+        return json.dumps({"exercises": result})
+
+    monkeypatch.setattr(chat_llm, "_call_llm", model)
+    text = "".join(f"知识点{i}的推导由该规则直接得出。" for i in range(10))
+    items = grounding.generate("课程讲义", size, [dict(chunkId="a", fileName="讲义", headingPath="", text=text)])
+    assert len(items) == size
+    assert all(q["supportingQuote"] in text for q in items)
+    assert len({q["supportingQuote"] for q in items}) == size
+
+
+def test_sparse_handout_keeps_verified_subset(setup):
+    result = generate(setup, count=10).get_json()["exercises"]
+    assert len(result) == 1
+    source = setup[0].get("/api/v1/exercises/" + result[0]["exerciseId"] + "/sources",
+                          headers=setup[2][0][1]).get_json()
+    assert source["supportingQuote"] in source["sources"][0]["text"]

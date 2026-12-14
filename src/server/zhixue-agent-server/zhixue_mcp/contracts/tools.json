@@ -331,7 +331,7 @@
           },
           "count": {
             "type": "integer",
-            "description": "题量 1~5，默认 3"
+            "description": "常规题量5至10，默认5。用户明确指定少量题时可为1至4。原文不足只返回有据可查的题。"
           },
           "kbId": {
             "type": "string",

@@ -25,7 +25,7 @@ def exercise_ids(repo, owner, values):
 
 def public_exercise(row):
     keys = ("exerciseId", "stem", "options", "difficulty", "knowledgePointId",
-            "knowledgePointName", "source", "createdAt", "sources")
+            "knowledgePointName", "source", "createdAt", "sources", "requestedCount")
     return {key: row.get(key) or [] if key in {"options", "sources"} else row.get(key)
             for key in keys}
 

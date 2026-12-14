@@ -273,15 +273,29 @@
   }
 
   function coursePractice() {
-    const course = courseSelect.value || catalogState.course;
-    if (!course) {
-      openOnboard();
-      return;
-    }
+    const courses = Array.from(courseSelect.options).filter(o => o.value);
+    if (!courses.length) return openOnboard();
     if ($("btnSend").disabled) return;
-    $("input").value = "请根据「" + course + "」课程讲义出5道课程短测题，并标注每题的讲义依据。";
-    send();
-    $("input").focus();
+    openModal("按讲义出题", '<form id="lectureQuizForm">' +
+      '<label class="field-label">课程<select id="quizCourse" required></select></label>' +
+      '<label class="field-label">题量<select id="lectureCount">' +
+      [5,6,7,8,9,10].map(n => '<option value="' + n + '">' + n + ' 题</option>').join("") +
+      '</select></label><p class="src">每题附讲义原文。考点不足时，展示全部通过核验的题目，不用通用题补足。</p>' +
+      '<div class="bar"><button id="startLectureQuiz" class="primary" type="submit">生成练习</button>' +
+      '<button id="cancelLectureQuiz" type="button">取消</button></div></form>');
+    const picker = $("quizCourse");
+    courses.forEach(o => picker.add(new Option(o.text, o.value)));
+    picker.value = courseSelect.value || catalogState.course || courses[0].value;
+    if (!picker.value) picker.selectedIndex = 0;
+    $("cancelLectureQuiz").onclick = closeModal;
+    $("lectureQuizForm").onsubmit = event => {
+      event.preventDefault();
+      const selectedCourse = picker.value;
+      const size = $("lectureCount").value;
+      closeModal();
+      send({ selectedCourse, lectureRequest: "请根据「" + selectedCourse + "」课程讲义出" + size + "道题" });
+      $("input").focus();
+    };
   }
 
   function addPractice(session, question, reply, items) {

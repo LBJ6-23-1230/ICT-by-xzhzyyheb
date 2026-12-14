@@ -180,7 +180,7 @@ TOOL_SPECS = [
             "sessionRef": SESSION_REF,
             "knowledgePointId": {"type": "string", "description": "目标知识点 ID，可省略"},
             "topic": {"type": "string", "description": "用户原话，用于确定课程、主题和题量"},
-            "count": {"type": "integer", "description": "题量 1~5，默认 3"},
+            "count": {"type": "integer", "description": "常规题量5至10，默认5。用户明确指定少量题时可为1至4。原文不足只返回有据可查的题。"},
             "kbId": {"type": "string", "description": "限定知识库，可省略"},
         },
         required=["sessionRef"],

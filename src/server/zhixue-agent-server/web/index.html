@@ -986,15 +986,15 @@ async function refreshRuntime() {
   } catch (e) { $("badge").textContent = "网关不可用"; $("badge").className = "badge local"; }
 }
 
-async function send({ includeVoice = false } = {}) {
+async function send({ includeVoice = false, selectedCourse, lectureRequest } = {}) {
   const sendButton = $("btnSend");
   if (includeVoice && window.ArkVoice?.isRecording()) {
     $("voiceStatus").textContent = "请先停止录音，再检查文字并发送。";
     return;
   }
   const voice = includeVoice ? window.ArkVoice?.draft() : "";
-  const text = [$("input").value.trim(), voice].filter(Boolean).join("\n");
-  const useLocal = $("localChatMode").getAttribute("aria-pressed") === "true";
+  const text = lectureRequest || [$("input").value.trim(), voice].filter(Boolean).join("\n");
+  const useLocal = !lectureRequest && $("localChatMode").getAttribute("aria-pressed") === "true";
   if (!text || sendButton.disabled) return;
   if (text.length > $("input").maxLength) {
     $("tip").textContent = "合计最多 4000 字，请缩短输入或识别文字。";
@@ -1004,7 +1004,7 @@ async function send({ includeVoice = false } = {}) {
   runFailed = false;
   runEnded = false;
   localReply = false;
-  $("input").value = "";
+  if (!lectureRequest) $("input").value = "";
   if (includeVoice) window.ArkVoice?.clearDraft();
   const startedAt = Date.now();
   const turnId = window.makeWorkbenchId?.() || String(startedAt);
@@ -1038,7 +1038,7 @@ async function send({ includeVoice = false } = {}) {
         method: "POST",
         headers: { "Content-Type": "application/json", "X-API-Contract-Version": "api-contract-v0.3" },
         signal: controller.signal,
-        body: JSON.stringify({ message: text, sessionId: activeSession })
+        body: JSON.stringify({ message: text, sessionId: activeSession, courseName: selectedCourse })
       });
       const source = response.llmUsed ? "本地编排 · 文本模型" : "本地规则";
       agentBuffer = (response.reply || "未收到回复。") + "\n\n来源：" + source;
@@ -1051,7 +1051,7 @@ async function send({ includeVoice = false } = {}) {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       signal: controller.signal,
-      body: JSON.stringify({ message: text, sessionId: activeSession })
+      body: JSON.stringify({ message: text, sessionId: activeSession, courseName: selectedCourse })
     });
     if (!resp.ok) {
       const err = await resp.json().catch(() => ({}));
@@ -1445,11 +1445,43 @@ function renderQuiz(bubble, items, { turnId, result: savedResult, showReplyInlin
   card.className = "quiz";
   const picks = {};
 
+  if (items[0]?.source === "materials") {
+    const count = Number(items[0].requestedCount);
+    const total = document.createElement("p");
+    total.className = "src";
+    total.textContent = count > items.length
+      ? "计划 " + count + " 题，实际 " + items.length + " 题。只展示通过原文核验的题目。"
+      : "本轮 " + items.length + " 题 · 可逐题核对讲义原文";
+    card.appendChild(total);
+  }
   items.forEach((ex, index) => {
     const q = document.createElement("div");
     q.className = "q";
     q.textContent = (index + 1) + ". " + ex.stem;
     card.appendChild(q);
+    if (ex.source === "materials" && ex.sources?.length) {
+      const proof = document.createElement("details");
+      proof.className = "lecture-proof";
+      const summary = document.createElement("summary");
+      summary.textContent = "查看原文 · " + ex.sources[0].fileName;
+      const quote = document.createElement("blockquote");
+      proof.append(summary, quote);
+      proof.ontoggle = async () => {
+        if (!proof.open || proof.dataset.busy) return;
+        proof.dataset.busy = "1";
+        quote.textContent = "正在核对原文…";
+        try {
+          const data = await getJson("/api/v1/exercises/" + encodeURIComponent(ex.exerciseId) + "/sources");
+          const hit = data.sources.find(s => data.supportingQuote && s.text.includes(data.supportingQuote));
+          if (!hit) throw new Error();
+          quote.textContent = data.supportingQuote;
+          summary.textContent = "讲义原文 · " + hit.fileName + " · " + (hit.headingPath || "片段 " + hit.chunkIndex);
+        } catch {
+          quote.textContent = "暂时无法核对这道题的原文，请检查资料是否已更改或删除。";
+        } finally { delete proof.dataset.busy; }
+      };
+      card.appendChild(proof);
+    }
 
     (ex.options || []).forEach((opt) => {
       const btn = document.createElement("button");

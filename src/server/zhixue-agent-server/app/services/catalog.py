@@ -164,9 +164,10 @@ def upsert_points(repository, user_id: str, course: str, names: list) -> dict:
         name = str(raw or "").strip()[:60]
         if not name:
             continue
-        kp_id = registry.resolve(repository, name)
+        # Explicit imports must keep distinct topics such as 队列 and 双端队列.
+        kp_id = registry.resolve(repository, name, exact_only=True)
         if kp_id is None:
-            kp_id = registry.ensure(repository, name, name=name,
+            kp_id = registry.ensure(repository, name, name=name, exact_only=True,
                                     source="declared", course=course)
             created.append(name)
         else:

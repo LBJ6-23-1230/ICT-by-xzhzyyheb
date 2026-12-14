@@ -103,7 +103,7 @@ def name_of(repository, kp_id: str, fallback: str = "") -> str:
     return (row or {}).get("name") or fallback or kp_id
 
 
-def resolve(repository, raw: str) -> str | None:
+def resolve(repository, raw: str, *, exact_only: bool = False) -> str | None:
     """把一个"说法"换成一个已注册的 kpId；换不出来或**有歧义**返回 None。
 
     匹配顺序：精确（name / alias / kpId）→ 包含（双向，≥2 字）。
@@ -128,7 +128,7 @@ def resolve(repository, raw: str) -> str | None:
                 continue
             if other == key:
                 return kp_id                      # 精确命中，直接返回
-            if len(key) < 2 or len(other) < 2:
+            if exact_only or len(key) < 2 or len(other) < 2:
                 continue
             if key in other:
                 # 输入是候选的一部分（"二叉树遍历" ⊂ "二叉树遍历基础"）——更具体的知识点，优先
@@ -170,9 +170,9 @@ def _known_id(repository, raw: str) -> bool:
 
 
 def ensure(repository, raw: str, *, name: str = "", source: str = "declared",
-           course: str = "", chapter: str = "") -> str:
+           course: str = "", chapter: str = "", exact_only: bool = False) -> str:
     """解析或新建，返回 kpId。命中已有条目时顺便把新说法并成别名。"""
-    existing = resolve(repository, raw)
+    existing = resolve(repository, raw, exact_only=exact_only)
     if existing:
         row = get(repository, existing) or {}
         aliases = list(dict.fromkeys([*(row.get("aliases") or []), str(raw).strip()]))

@@ -343,3 +343,17 @@ def test_missing_required_argument_is_validation_error(repo):
     result = call(repo, "fit_plan_to_budget", sessionRef=SESSION_REF, plan={"tasks": []})
     assert result["ok"] is False
     assert result["errorCode"] == envelope.VALIDATION_ERROR
+
+
+@pytest.mark.parametrize("question,valid", [
+    ("请根据数据结构课程的线性表讲义出两道题并标注原文", True),
+    ("按线性表讲义出一道题，考顺序表的存储特点", True),
+    ("按线性表讲义出一道题，考顺序表的遍历方法", False),
+])
+def test_short_lecture_requires_matching_sentence(lecture, question, valid):
+    lecture.save("chunks", "term14", dict(userId="u-unit", documentId="doc", kbId="ds",
+                 chunkId="term14", index=8, text="线性表与存储结构。顺序表使用连续存储空间，可以通过下标随机访问。链表可以遍历。"))
+    result = call(lecture, "create_grounded_exercise", sessionRef=SESSION_REF, topic=question)
+    assert result["ok"] is valid, result
+    if valid:
+        assert lecture.get("exercises", "new-0")["sources"][0]["chunkId"] == "term14"

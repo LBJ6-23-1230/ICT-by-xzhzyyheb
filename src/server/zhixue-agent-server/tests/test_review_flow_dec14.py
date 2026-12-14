@@ -45,3 +45,14 @@ def test_followup_time():
     _, state = planning_turn("我有四个小时时间", state)
     _, state = planning_turn("复习二叉树", state)
     assert state["minutes"] == 240 and state["goal"] == "二叉树"
+
+
+def test_import_preserves_subtopics(tmp_path, monkeypatch):
+    from app.services import catalog, knowledge_registry as registry
+
+    monkeypatch.setenv("DEMO_ENABLED", "0")
+    repo = create_app(tmp_path / "topics.json").extensions["repository"]
+    registry.register(repo, "queue", "队列", aliases=["Queue"])
+    assert registry.resolve(repo, "双端队列") == "queue"
+    result = catalog.upsert_points(repo, "student", "数据结构", ["队列", "双端队列", "Queue", "双端队列"])
+    assert result["added"] == ["队列", "双端队列"]

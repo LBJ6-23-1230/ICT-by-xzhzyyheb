@@ -139,6 +139,10 @@ _QUIZ_SUFFIX = re.compile(
 def _requested_term(topic: str, course: str) -> str:
     """Separate the requested subject from the document scope, question count and type."""
     text = topic[:500].strip()
+    # Keep a named handout as the subject if no more specific topic follows.
+    text = re.sub(r"[，, ]*(?:并|且|请)?(?:标注|附上|给出|注明)(?:原文|出处|来源|页码)[。！!？?]*$", "", text)
+    text = re.sub(rf"(?:出|来|生成){_QUIZ_COUNT}题[，, ]*(?:考查|考察|考|关于|围绕)", "", text)
+    scope = re.match(r"^(?:请)?(?:根据|基于|按照|按)(.{2,36}?)(?:讲义|课件)", text)
     # Only consume a course/file preamble ending in a material reference. In
     # particular, retain the noun after “讲义” even if it has no extracted tag.
     text = re.sub(r"^(?:请|帮我|给我|为我)?(?:根据|基于|按(?:照)?|用|从|结合|参考)"
@@ -151,7 +155,27 @@ def _requested_term(topic: str, course: str) -> str:
         if text == shorter:
             break
         text = shorter
+    if not text and scope:
+        named = scope[1].removeprefix(course).removeprefix("课程").strip("的《》 ")
+        if len(named) >= 2 and named not in ("这份", "我的", "我上传", "上传", "这门", "本课", "当前", "该课程"):
+            return named
     return "" if text in ("", course, "这份", "随便", "随机", "任意", "综合") else text
+
+
+def _retrieve_topic(module, repository, owner, term, kb_id):
+    sources, error = module.retrieve(repository, owner, term, kb_id)
+    if sources or error != "INSUFFICIENT_MATERIALS":
+        return sources, error
+    # “顺序表的存储特点” may be stated as “顺序表使用连续存储空间”.
+    # Require both concepts in the same sentence of the same authorized source.
+    parts = re.fullmatch(r"(.{2,32}?)的(存储|结构|访问|遍历|操作|应用)(?:特点|方式|特性|方法)", term)
+    if not parts:
+        return sources, error
+    matches, _ = module.retrieve(repository, owner, parts[1], kb_id)
+    verified = [row for row in matches or [] if any(
+        parts[1] in sentence and parts[2] in sentence
+        for sentence in re.split(r"[。！？；\n]", row["text"]))]
+    return (verified, "") if verified else (sources, error)
 
 
 def _resolve_point(repository, module, user_id: str, kb_id: str, topic: str):
@@ -168,7 +192,7 @@ def _resolve_point(repository, module, user_id: str, kb_id: str, topic: str):
     # specific term must be supported by this user's own ready source text.
     # Do not try a shorter tag or a different chapter when that search misses.
     for name in ([term] if term else candidates):
-        sources, source_error = module.retrieve(repository, user_id, name, kb_id)
+        sources, source_error = _retrieve_topic(module, repository, user_id, name, kb_id)
         if not source_error and sources:
             kp_id = _name_to_point_id(repository, user_id, name)
             source = "auto_from_topic" if term else "auto_from_material"
@@ -490,7 +514,7 @@ def create_grounded_exercise(arguments: dict, ctx) -> dict:
     retrieval_term = point_name or point
 
     try:
-        sources, source_error = module.retrieve(ctx.repository, user_id, retrieval_term, kb_id)
+        sources, source_error = _retrieve_topic(module, ctx.repository, user_id, retrieval_term, kb_id)
     except ModuleNotFoundError as missing:
         # 出题链路里的题库读取会顺带导入 app.api（依赖 Flask）。
         # 与其抛 INTERNAL_ERROR，不如明确告诉运维该装什么。

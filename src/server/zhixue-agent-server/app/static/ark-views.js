@@ -28,10 +28,16 @@
   const pendingTurns = new Map();
 
   function showNotice(text) {
+    const reward = text?.includes("方舟币");
+    $("workNotice").classList.remove("coin-pop");
+    if (reward) {
+      void $("workNotice").offsetWidth;
+      $("workNotice").classList.add("coin-pop");
+    }
     $("workNotice").textContent = text;
     $("workNotice").hidden = !text;
     clearTimeout(toastTimer);
-    if (text) toastTimer = setTimeout(() => { $("workNotice").hidden = true; }, 6000);
+    if (text) toastTimer = setTimeout(() => { $("workNotice").hidden = true; }, reward ? 2600 : 6000);
   }
   window.showWorkNotice = showNotice;
 
@@ -43,9 +49,45 @@
     if (group) group.open = true;
   }
 
+  let restoring = false;
+  const navigationId = makeId();
+  function remember(page, source) {
+    if (restoring) return;
+    const route = {page, agent: source?.dataset.agent, kind: source?.dataset.import};
+    const previous = history.state;
+    if (previous?.ark !== navigationId) {
+      history.replaceState({ark: navigationId, page: "chat", depth: 0}, "");
+      if (page === "chat") return;
+    } else if (previous.page === page && previous.agent === route.agent && previous.kind === route.kind) return;
+    history.pushState({...route, ark: navigationId, depth: history.state.depth + 1}, "");
+  }
+  window.addEventListener("popstate", event => {
+    if ($("signedInWorkspace").hidden || event.state?.ark !== navigationId) return;
+    restoring = true;
+    try {
+      while (modalStack.length) hideDialog(modalStack.at(-1).dialog.id);
+      const {page, agent, kind} = event.state;
+      if (page === "agent") openAgent(agent || "planner");
+      else if (page === "import") openImportView(kind || "points");
+      else if (page === "account") showPage("personal", $("personalChip"));
+      else showPage(page, page === "chat" ? $("newChat") : null);
+    } finally { restoring = false; }
+  });
+  for (const panel of areas) {
+    const title = panel.querySelector(".screen-title");
+    if (!title || panel.dataset.screen === "account") continue;
+    const back = document.createElement("button");
+    back.type = "button";
+    back.className = "page-back";
+    back.textContent = "← 返回";
+    back.onclick = () => history.state?.depth ? history.back() : showPage("chat", $("newChat"));
+    title.prepend(back);
+  }
+
   function showPage(page, source, focus = true) {
     const panel = areas.find(area => area.dataset.screen === page);
     if (!panel) return;
+    remember(page, source);
     active = page;
     if (page !== "chat") window.ArkVoice?.stop();
     showNotice("");
@@ -249,7 +291,7 @@
         stat("知识点", points.length) + stat("已评估", assessed.length) +
         stat("待评估", points.length - assessed.length) + stat("错题数", wrongs.length) + '</dl>';
       if (name === "exercise") {
-        host.innerHTML = actionPanel("按知识点练习", notice("已有 " + points.length + " 个知识点。选择一个知识点，现场生成三题并查看解析。") +
+        host.innerHTML = actionPanel("按知识点练习", notice("已有 " + points.length + " 个知识点。选择一个知识点，生成5至10题并查看解析。") +
           shortcut("选择知识点", "practice") + '<button type="button" data-import="points">导入知识点</button>') +
           actionPanel("按讲义或历史练习", notice("讲义短测会标注题目依据。也可以继续最近生成的练习。") +
             '<div class="bar"><button type="button" id="agentLecturePractice">根据课程讲义出题</button>' +
@@ -258,7 +300,7 @@
         $("agentRecentPractice").onclick = () => { showPage("chat"); void window.Ark.recentPractice(); };
       } else if (name === "planner") {
         host.innerHTML = actionPanel("规划依据", notice("当前学习范围有 " + (catalog.courses || []).length + " 门课程、" + points.length + " 个知识点。") +
-          shortcut("维护学习范围", "courses")) +
+          shortcut("管理课程与知识点", "courses")) +
           actionPanel("计划与截止", notice("选择主攻课程和可用时间后，核对任务的保留、调整和延后建议。") + shortcut("查看待办与提醒", "tasks"));
       } else {
         host.innerHTML = actionPanel("学情证据", counts + '<div class="bar">' + shortcut("查看学情画像", "profile") +
@@ -519,6 +561,7 @@
       void loadCatalog().catch(error => showNotice(error.message));
       void loadProfile();
       void window.Ark.loadArchivePoints?.();
+      if (active === "practice") void window.Ark.loadTopicPractice?.($("topicPracticeCourse").value || course);
     } catch (error) {
       draft.message = error.message;
     } finally {
@@ -548,6 +591,7 @@
       Object.assign(draft, { pending: false, points, selected: new Set(points), usedMaterials: result?.usedMaterials,
         error: !points.length, message: points.length ? "" : result?.error || message });
       updateRecommendation(course);
+      if (batch && points.length && owner === window.workbenchToken()) await acceptRecommendations(course, draft);
     }
     return results ? "" : message;
   }
@@ -919,7 +963,7 @@
     ["练习与规划", [
       ["diagnosis", "找出薄弱知识点", "可以根据已有作答和错题证据，找出值得优先复习的知识点。", "进入学情诊断", () => openAgent("diagnosis")],
       ["planner", "按可用时间重排计划", "选定课程和可用时间后，可以查看哪些任务适合保留、调整或延后。", "进入复习规划", () => openAgent("planner")],
-      ["topic-practice", "按知识点出题", "选一个学习范围内的知识点，由大模型生成三道题。", "打开知识点练习", () => showPage("practice")],
+      ["topic-practice", "按知识点出题", "选一个学习范围内的知识点，由大模型生成5至10道题。", "打开知识点练习", () => showPage("practice")],
       ["course-practice", "根据课程讲义出题", "选一门已上传讲义的课程，就可以按资料生成短测。", "准备讲义短测", () => window.Ark.coursePractice()],
       ["quiz", "课程题库短测", "可以从课程题库抽题。交卷后能查看得分和复习建议。", "打开题库短测", () => void window.Ark.localQuiz()],
       ["recent-practice", "继续最近的练习题", "可以查看最近生成的练习，继续作答。", "打开最近练习", () => window.Ark.recentPractice()]
@@ -1023,7 +1067,7 @@
   });
 
   async function finishDeadline(button) {
-    if (button.disabled) return;
+    if (button.disabled || !confirm("已完成「" + button.closest(".archive-row, .record-row")?.querySelector("h3,strong")?.textContent + "」并检查过成果了吗？")) return;
     button.disabled = true;
     try {
       const result = await http("/api/v2/workbench/deadlines/" + encodeURIComponent(button.dataset.finishDeadline) +

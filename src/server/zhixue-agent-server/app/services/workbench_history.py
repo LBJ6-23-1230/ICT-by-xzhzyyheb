@@ -83,8 +83,9 @@ def _public_grade(record, ids):
     questions = {row["exerciseId"]: row for row in result.get("perQuestion", [])}
     if not ids or len(questions) != len(ids) or any(key not in questions for key in ids):
         return None
-    fields = ("exerciseId", "answer", "correctAnswer", "correct")
+    fields = ("exerciseId", "answer", "correctAnswer", "correct", "explanation", "knowledgePointName", "supportingQuote")
     return {"score": result.get("score"), "reply": result.get("reply"),
+            "evaluation": {"ok": True, "text": result["reply"].split("平台评估：")[-1]} if "平台评估：" in (result.get("reply") or "") else None,
             "perQuestion": [{field: questions[key].get(field) for field in fields} for key in ids]}
 
 

@@ -26,8 +26,10 @@
   }
 
   function syncControls() {
-    const starting = !currentPlan || currentReview?.status === "needs_time" || currentReview?.status === "stale";
-    applyButton.textContent = starting ? "保存今日可用时间" : "按时间重排";
+    const starting = !courseSelect.value && (!currentPlan || currentReview?.status === "needs_time" || currentReview?.status === "stale");
+    applyButton.textContent = starting ? "保存今日可用时间" : currentPlan ? "按时间重排" : "生成今日计划";
+    $("fillPractice").disabled = !currentPlan || updatingPlan;
+    if (!currentPlan) $("fillPractice").checked = true;
     applyButton.disabled = updatingPlan || (!starting && !courseSelect.value);
     courseSelect.disabled = updatingPlan || courseSelect.options.length <= 1;
     minutesInput.disabled = updatingPlan;
@@ -128,12 +130,13 @@
       Number.isInteger(budget?.scheduledMinutes) ? "已排 " + budget.scheduledMinutes + " 分钟" : "",
       Number.isInteger(budget?.unallocatedMinutes) ? "剩余 " + budget.unallocatedMinutes + " 分钟" : ""
     ].filter(Boolean).join(" · ");
-    let html = '<p class="src">' + escapeHtml(summary) + '</p>';
-    if (tasks.length) html += '<ul class="record-list">' + tasks.slice(0, 4).map(task => row(task)).join("") + '</ul>';
+    let html = '<p class="budget-meter">' + escapeHtml(summary) + '</p>';
+    if (budget?.unallocatedMinutes) html += '<p>剩余时间可用于复盘或休息。可再添加知识点或任务后重排。</p>';
+    if (tasks.length) html += '<ul class="record-list">' + tasks.map(task => row(task)).join("") + '</ul>';
     else html += notice("本计划暂无已排任务。");
-    if (tasks.length > 4 || deferred.length) {
-      html += '<details><summary>其余任务 ' + (Math.max(tasks.length - 4, 0) + deferred.length) + ' 项</summary>' +
-        '<ul class="record-list">' + tasks.slice(4).map(task => row(task)).join("") +
+    if (deferred.length) {
+      html += '<details><summary>暂缓任务 ' + deferred.length + ' 项</summary>' +
+        '<ul class="record-list">' +
         deferred.map(task => row(task, true)).join("") + '</ul></details>';
     }
     const diff = currentDiff;
@@ -203,7 +206,7 @@
   async function applyBudget(event) {
     event.preventDefault();
     if (applyButton.disabled || !event.currentTarget.reportValidity()) return;
-    if (!currentPlan || currentReview?.status === "needs_time" || currentReview?.status === "stale") {
+    if (!courseSelect.value && (!currentPlan || currentReview?.status === "needs_time" || currentReview?.status === "stale")) {
       updatingPlan = true;
       syncControls();
       try {
@@ -228,9 +231,9 @@
       }
       return;
     }
-    const request = { availableMinutes: Number(minutesInput.value), expectedPlanVersion: currentPlan.version,
+    const request = { availableMinutes: Number(minutesInput.value), expectedPlanVersion: currentPlan?.version || 0, includePractice: $("fillPractice").checked || !currentPlan,
       targetCourse: courseSelect.value };
-    const signature = JSON.stringify([currentPlan.planId, request]);
+    const signature = JSON.stringify([currentPlan?.planId, request]);
     if (pendingBudget?.signature !== signature) {
       pendingBudget = { signature, key: sessionId + "-budget-" + Date.now() + "-" + Math.random().toString(36).slice(2, 8) };
     }
@@ -276,7 +279,7 @@
       return;
     }
     if ($("btnSend").disabled) return;
-    $("input").value = "请根据「" + course + "」课程讲义出两道课程短测题，并标注每题的讲义依据。";
+    $("input").value = "请根据「" + course + "」课程讲义出5道课程短测题，并标注每题的讲义依据。";
     send();
     $("input").focus();
   }
@@ -341,11 +344,12 @@
   courseSelect.addEventListener("change", syncControls);
   planContent.addEventListener("click", async event => {
     const button = event.target.closest("[data-complete-plan-task]");
-    if (!button || button.disabled) return;
+    if (!button || button.disabled || !confirm("确定已经完成「" + button.closest("li").querySelector("strong").textContent + "」了吗？")) return;
     button.disabled = true;
     try {
       const result = await window.Ark.http("/api/v2/workbench/plan-tasks/" +
         encodeURIComponent(button.dataset.completePlanTask) + "/complete", "POST");
+      window.Ark.showRewards(result.rewards);
       planStatus.textContent = window.Ark.rewardText(result.rewards) || "学习任务已完成。";
       planStatus.removeAttribute("data-error");
       await window.loadPlan();

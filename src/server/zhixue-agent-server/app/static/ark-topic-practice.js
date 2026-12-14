@@ -39,6 +39,7 @@
     const options = pointsFor(courseSelect.value);
     fill(pointSelect, options, options.length ? "选择知识点" : "本课程暂无知识点", selected, "kpId", "name");
     updateSelection();
+    if (courseSelect.value && !options.length) status.textContent = "尚无知识点。新课程推荐完成后会自动显示，也可自行导入。";
   }
 
   async function loadPractice(course = courseSelect.value, point = pointSelect.value, auto = false) {
@@ -50,7 +51,7 @@
       catalog = data;
       fill(courseSelect, catalog.courses, "选择课程", course, "courseName", "courseName");
       fillPracticePoints(point);
-      if (!catalog.courses.length) status.textContent = "请先添加课程并导入知识点。";
+      if (!catalog.courses.length) status.textContent = "请先添加课程，系统会自动推荐知识点。";
       else if (auto && courseSelect.value === course && pointSelect.value === point) {
         if (lastRound?.course !== course || lastRound?.point !== point) void generate();
         else $("topicPracticePanel").scrollIntoView({ block: "nearest" });
@@ -65,18 +66,18 @@
     const course = courseSelect.value;
     const point = pointSelect.value;
     const name = pointSelect.selectedOptions[0].textContent;
-    if (!pendingRound || pendingRound.course !== course || pendingRound.point !== point) {
-      pendingRound = { course, point, id: window.makeWorkbenchId() };
+    if (!pendingRound || pendingRound.course !== course || pendingRound.point !== point || pendingRound.count !== $("roundSize").value) {
+      pendingRound = { course, point, count: $("roundSize").value, id: window.makeWorkbenchId() };
     }
     const round = pendingRound;
     const ownerToken = window.workbenchToken();
     generating = true;
-    courseSelect.disabled = pointSelect.disabled = true;
+    courseSelect.disabled = pointSelect.disabled = $("roundSize").disabled = true;
     updateStart();
     status.textContent = "正在为“" + name + "”生成练习…";
     try {
       const search = new URLSearchParams({
-        courseName: course, knowledgePointId: point, count: "3",
+        courseName: course, knowledgePointId: point, count: $("roundSize").value,
         roundId: round.id, forceGenerate: "true", generate: "true",
       });
       if (lastRound?.course === course && lastRound?.point === point) {
@@ -99,7 +100,7 @@
       questions.replaceChildren();
       renderQuiz(questions, items, { turnId: round.id, showReplyInline: true });
       panel.hidden = false;
-      const copy = items.length < 3 ? "本轮有 " + items.length + " 题通过校验，可直接作答或换一组。" : "已生成 " + items.length + " 道练习题。";
+      const copy = items.length < round.count ? "本轮有 " + items.length + " 题通过校验，可直接作答或换一组。" : "已生成 " + items.length + " 道练习题。";
       status.textContent = copy;
       if (!panel.closest("[data-screen]").hidden) {
         panel.scrollIntoView({ block: "nearest" });
@@ -110,7 +111,7 @@
       if (ownerToken === window.workbenchToken()) status.textContent = error.message || "出题未完成，请重试。";
     } finally {
       generating = false;
-      courseSelect.disabled = pointSelect.disabled = false;
+      courseSelect.disabled = pointSelect.disabled = $("roundSize").disabled = false;
       updateStart();
     }
   }

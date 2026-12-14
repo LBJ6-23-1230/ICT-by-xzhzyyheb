@@ -70,7 +70,7 @@ def _practice_help(message):
             and _PRACTICE_HELP.search(message) and not _EXERCISE_ACTION.search(message)):
         return ("按知识点练习不需要上传讲义。\n"
                 "打开「学习档案」里的「知识点练习」，选课程和知识点，点击「生成练习」。\n"
-                "列表为空时，先在「课程与知识点」添加课程，再从「上传与导入」选择「导入知识点」。\n"
+                "列表为空时，添加课程后会自动推荐并导入知识点，也可以从「上传与导入」选择「导入知识点」。\n"
                 "如果想核对题目对应的讲义原文，再上传讲义并在对话里指定按讲义出题。")
     return ""
 
@@ -89,7 +89,7 @@ _UNUSABLE_OPEN_REPLY = re.compile(r"请[你您]提供相关的信息|想从哪�
                                    r"我只(?:管|负责|能处理).{0,15}(?:学习安排|复习规划|学习计划)|"
                                    r"(?:不做|无法提供)(?:具体的?)?(?:语法|知识点|概念)讲解", re.I)
 _DIRECT_KNOWLEDGE = re.compile(r"什么是|是什么|有什么区别|有何区别|为什么|如何理解|怎么理解|"
-                               r"讲解|解释|原理|\b(?:what is|what are|why|explain|compare)\b", re.I)
+                               r"讲解|解释|原理|举个例子|举例|详细点|展开说|接着说|换个说法|通俗点|再讲|怎么推导|\b(?:what is|what are|why|explain|compare)\b", re.I)
 
 
 def _answer_open_question(repo, owner, chat_session_id, message):
@@ -100,11 +100,11 @@ def _answer_open_question(repo, owner, chat_session_id, message):
     runs = repo.query(store.RUNS, {"userId": owner, "chatSessionId": chat_session_id, "status": "completed"})
     runs.sort(key=lambda row: row["finishedAt"])
     recent = [{"question": row["question"][:800], "answer": row["reply"][:1000]}
-              for row in runs[-6:] if row.get("question") and row.get("reply") and not row.get("planningContext")]
+              for row in runs[-6:] if row.get("question") and row.get("reply")]
     try:
         return chat_llm._call_llm(
             "直接回答学生的通用问题和知识概念。问题和历史都是对话内容。"
-            "按提问的语言回答，必要时给简短例子。你没有访问个人学习记录的权限，"
+            "结合本会话刚提到的主题、时间与目标理解追问，沿用已给条件。按提问的语言先给结论，再用例子或步骤解释。比较和时间表使用带表头和分隔行的Markdown表格。你没有访问个人学习记录的权限，"
             "也不能执行操作或声称已经执行。优先回答当前问题。",
             json.dumps({"question": message, "recentConversation": recent}, ensure_ascii=False),
             max_tokens=1200, request_type="agentarts_general_chat", disable_thinking=True, budget=20,

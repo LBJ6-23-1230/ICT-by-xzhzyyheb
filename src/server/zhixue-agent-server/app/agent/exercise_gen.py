@@ -43,7 +43,7 @@ from app.services.exercise_quality import is_subject_question
 from app.services.exercise_math import normalize_calculation
 
 #: 一次最多生成几道（防止一句 prompt 要 20 道，既慢又容易出废题）
-MAX_GENERATE_COUNT = 6
+MAX_GENERATE_COUNT = 10
 avoid_questions = ContextVar('exercise_avoid_questions', default=())
 generation_failure = ContextVar('exercise_generation_failure', default='')
 logger = logging.getLogger('zhixue.exercise')

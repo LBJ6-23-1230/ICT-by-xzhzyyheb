@@ -46,7 +46,7 @@ def record(repository, user_id: str, item: dict) -> dict:
                            or existing.get("explanation") or ""),
         "sources": item.get("sources") or existing.get("sources") or [],
         "source": str(item.get("sourceType") or existing.get("source") or "grade"),
-        "correctCount": int(existing.get("correctCount") or 0),
+        "correctCount": 0,
         "wrongCount": int(existing.get("wrongCount") or 0) + 1,
         "addedAt": existing.get("addedAt") or _now(),
         "lastWrongAt": _now(),

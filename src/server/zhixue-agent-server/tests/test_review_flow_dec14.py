@@ -1,0 +1,47 @@
+from app import create_app
+from app.services.chat_planning import planning_turn
+
+
+def test_new_course_budget_and_streak(tmp_path, monkeypatch):
+    monkeypatch.setenv("DEMO_ENABLED", "0")
+    app = create_app(tmp_path / "practice.json")
+    client = app.test_client()
+    account = client.post("/api/v1/auth/register", json={
+        "loginName": "review-study", "nickname": "复习测试", "password": "course-test-23456",
+    }).get_json()
+    owner = account["user"]["userId"]
+    headers = {"Authorization": "Bearer " + account["token"]}
+
+    def post(url, **body):
+        response = client.post("/api/" + url, headers=headers, json=body)
+        assert response.status_code == 200, response.get_json()
+        return response.get_json()
+
+    course = "数据结构"
+    post("v2/agent/schedule", courses=[dict(courseName=course)])
+    post("v2/agent/points", courseName=course, names=["队列", "链表", "二叉树", "哈希表", "栈"])
+    def plan(minutes, version):
+        return post("v1/plans/current/availability", targetCourse=course, expectedPlanVersion=version,
+                    availableMinutes=minutes, includePractice=True, idempotencyKey="budget-" + str(minutes))["plan"]
+
+    first = plan(300, 0)
+    assert first["budgetSummary"]["scheduledMinutes"] == 300
+    assert len({x["taskId"] for x in first["tasks"]}) == len(first["tasks"])
+    small = plan(25, first["version"])
+    assert small["budgetSummary"]["scheduledMinutes"] == 25
+    repo = app.extensions["repository"]
+    key = owner + ":retry-question"
+    repo.save("wrong_book", key, dict(userId=owner, exerciseId="retry-question", courseName=course,
+              stem="哪一种结构先进先出？", options=["A 队列", "B 栈"], answerKey="A"))
+    for answer, streak in zip("AABAAA", [1, 2, 0, 1, 2, 3]):
+        result = post("v1/wrong-book/retry-question/attempt", answer=answer)
+        assert result["correctCount"] == streak
+        assert result["removed"] == (streak == 3)
+    assert repo.get("wrong_book", key) is None
+
+
+def test_followup_time():
+    _, state = planning_turn("这周该复习什么", {})
+    _, state = planning_turn("我有四个小时时间", state)
+    _, state = planning_turn("复习二叉树", state)
+    assert state["minutes"] == 240 and state["goal"] == "二叉树"

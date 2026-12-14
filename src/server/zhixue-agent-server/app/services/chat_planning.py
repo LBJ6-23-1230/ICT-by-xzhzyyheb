@@ -14,7 +14,7 @@ _DURATION = re.compile(
     rf"\s*(?:个\s*)?(?P<half>半)?\s*(?:小时|钟头)(?:\s*(?:(?P<extra>{_NUMBER})\s*分钟?|(?P<trailing_half>半)))?"
     rf"|(?P<minutes>{_NUMBER})\s*分钟?|半\s*(?:个\s*)?小时)"
 )
-_PLAN = re.compile(r"(?:复习|预习|学习)计划|安排(?:.{0,10})?(?:复习|预习|学习)|"
+_PLAN = re.compile(r"(?:怎么|如何)(?:来)?复习|(?:复习|预习|学习)计划|安排(?:.{0,10})?(?:复习|预习|学习)|"
                    r"(?:复习|预习|学习)(?:.{0,10})?(?:怎么安排|如何安排|安排一下)|"
                    r"(?:复习|预习)(?:些|一下)?(?:什么|哪些)|"
                    r"(?:今天|今晚|这周|本周).{0,6}(?:学什么|学哪些)")
@@ -82,6 +82,8 @@ def planning_turn(message, previous, *, available_minutes=None, course_names=())
         prefix = content[:duration.start()].strip()
         bare_time = _BARE_TIME.fullmatch(prefix) or (previous and _PLAN_TIME_CHANGE.fullmatch(prefix))
     plan_request = bool(_PLAN.search(content))
+    if previous and duration and re.fullmatch(r"(?:我)?(?:只有|还有|有|剩下)?(?:\d+|[一二三四五六七八九十两]+)(?:个)?(?:小时|分钟)(?:时间)?[。!?]?", content):
+        bare_time = True
     if previous and content.strip("。!?") in course_names:
         goal = content.strip("。!?")
     if _OTHER_TASK.search(content) and not plan_request:

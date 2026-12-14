@@ -489,10 +489,11 @@
       <section class="panel">
         <div class="panel-header"><h2>选课与出题</h2><span class="badge cloud">大模型出题</span></div>
         <div class="body">
-          <p class="src">选中已加入学习范围的知识点，生成 3 道练习题。交卷后查看解析，结果会写入学情画像和错题本。</p>
+          <p class="src">选中已加入学习范围的知识点，生成5至10道练习题。交卷后查看解析，结果会写入学情画像和错题本。</p>
           <form class="inline-form" id="topicPracticeForm">
             <label>课程<select id="topicPracticeCourse" required></select></label>
             <label>知识点<select id="topicPracticePoint" required></select></label>
+            <label>题量<select id="roundSize"><option>5</option><option>6</option><option>7</option><option>8</option><option>9</option><option>10</option></select></label>
             <button class="primary" type="submit" id="topicPracticeStart" disabled>生成练习</button>
           </form>
           <p class="page-status" id="topicPracticeStatus" role="status"></p>
@@ -567,6 +568,7 @@
             <form class="plan-controls" id="planForm">
               <label>主攻课程<select id="activeCourse"><option value="">选择课程</option></select></label>
               <label>可用分钟<input id="planMinutes" type="number" min="0" max="1440" step="1" inputmode="numeric" required /></label>
+              <label class="fill-practice"><span><input type="checkbox" id="fillPractice" checked> 空余时间补充专项练习</span></label>
               <button id="applyBudget" class="primary" type="submit" disabled>按时间重排</button>
             </form>
             <p class="catalog-status plan-status" id="planStatus" role="status"></p>
@@ -911,6 +913,7 @@ function addMsg(role, text) {
   div.className = "msg " + role;
   div.textContent = text;
   chat.appendChild(div);
+  if (!$("chatPage").classList.contains("has-chat")) $("overview").open = false;
   $("chatPage").classList.add("has-chat");
   chat.scrollTop = chat.scrollHeight;
   return div;
@@ -938,10 +941,24 @@ function dedupeRepeat(text) {
 
 function renderRich(el, text) {
   const safe = String(text).replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
-  el.innerHTML = safe
-    .replace(/\*\*(.+?)\*\*/g, "<b>$1</b>")
-    .replace(/^\s*[-*]\s+/gm, "· ")
-    .replace(/\n/g, "<br>");
+  const rows = safe.replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").split(/\r?\n/);
+  const cells = row => row.trim().replace(/^\||\|$/g, "").split("|").map(x => x.trim());
+  const html = [];
+  for (let i=0; i<rows.length; i++) {
+    const head = cells(rows[i]);
+    const divider = cells(rows[i+1] || "");
+    if (head.length < 2 || head.length !== divider.length || !divider.every(x => /^:?-{2,}:?$/.test(x))) {
+      html.push(rows[i].replace(/^\s*[-*]\s+/, "· "));
+      continue;
+    }
+    i++;
+    let table = '<div class="table-scroll"><table><thead><tr>' + head.map(h => '<th>' + h + '</th>').join("") + '</tr></thead><tbody>';
+    while (i+1 < rows.length && cells(rows[i+1]).length === head.length) {
+      table += '<tr>' + cells(rows[++i]).map(c => '<td>' + c + '</td>').join("") + '</tr>';
+    }
+    html.push(table + '</tbody></table></div>');
+  }
+  el.innerHTML = html.join("<br>");
 }
 
 function addStep(kind, title, meta) {
@@ -1255,13 +1272,22 @@ async function upload() {
 }
 
 // 把图片压到长边 1600px 再上传：手机原图动辄 8MB，base64 会撑爆请求体。
-async function imageToBase64(file, maxSide = 1600) {
+async function imageToBase64(file, maxSide = 1600, square = false) {
   const bitmap = await createImageBitmap(file);
   const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
   const canvas = document.createElement("canvas");
   canvas.width = Math.max(1, Math.round(bitmap.width * scale));
   canvas.height = Math.max(1, Math.round(bitmap.height * scale));
-  try { canvas.getContext("2d").drawImage(bitmap, 0, 0, canvas.width, canvas.height); }
+  try {
+    const ctx = canvas.getContext("2d");
+    if (square) {
+      const side = Math.min(bitmap.width, bitmap.height);
+      canvas.width = canvas.height = Math.min(side, maxSide);
+      ctx.fillStyle = "#fff";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(bitmap, (bitmap.width-side)/2, (bitmap.height-side)/2, side, side, 0, 0, canvas.width, canvas.height);
+    } else ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  }
   finally { bitmap.close(); }
   const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.85));
   if (!blob) throw new Error("图片转换失败，请换一张图片");
@@ -1467,9 +1493,10 @@ function renderQuiz(bubble, items, { turnId, result: savedResult, showReplyInlin
     box.className = "result";
     const lines = ["<b>得分</b> " + Math.round(result.score) + " 分 <span class='tag'>🧮 工具计算</span>"];
     (result.perQuestion || []).forEach((row, i) => {
-      lines.push("<div class='pt'>" + (row.correct ? "✅" : "❌") +
-        " 第 " + (i + 1) + " 题：你选 " + escapeHtml(row.answer || "—") +
-        (row.correct ? "" : "，正确答案 <b>" + escapeHtml(row.correctAnswer) + "</b>") + "</div>");
+      lines.push('<section class="answer-review"><strong>第 ' + (i+1) + ' 题 · ' + (row.correct ? "正确" : "错误") +
+        '</strong><p>' + escapeHtml(row.stem || items[i]?.stem || "") + '</p><p>我的选项 <b>' + escapeHtml(row.answer || "—") +
+        '</b>　正确答案 <b>' + escapeHtml(row.correctAnswer || "—") + '</b></p><div>详细解析　' +
+        escapeHtml(row.explanation || row.supportingQuote || "请根据正确选项核对题干条件。") + '</div></section>');
       card.querySelectorAll('[data-q="' + CSS.escape(row.exerciseId) + '"]').forEach(el => {
         const option = el.textContent.trim().charAt(0).toUpperCase();
         if (option === row.answer) el.classList.add("sel");
@@ -1477,7 +1504,15 @@ function renderQuiz(bubble, items, { turnId, result: savedResult, showReplyInlin
         else if (option === row.answer) el.classList.add("bad");
       });
     });
-    box.innerHTML = lines.join("<br>");
+    const rows = result.perQuestion || [];
+    const misses = rows.filter(x => !x.correct);
+    const topics = [...new Set(misses.map(x => x.knowledgePointName).filter(Boolean))];
+    if (rows.length) lines.push('<h3>本次练习评价</h3><p>共 ' + rows.length + ' 题，答对 ' + (rows.length - misses.length) +
+      ' 题。' + (misses.length ? '建议先复习' + escapeHtml(topics.join("、") || "错题涉及的概念") + '，再到错题本独立重练。' :
+      '本轮全部正确，建议隔天换一组题检验掌握情况。') + '</p>');
+    box.innerHTML = lines.join("");
+    if (result.evaluation?.ok && result.evaluation.text) showExplanation(box, result.evaluation.text);
+    if (!rows.length && result.reply) showExplanation(box, result.reply);
     card.querySelectorAll(".opt").forEach(el => { el.disabled = true; el.style.cursor = "default"; });
     submit.textContent = "已交卷";
     submit.disabled = true;
@@ -1503,8 +1538,6 @@ function renderQuiz(bubble, items, { turnId, result: savedResult, showReplyInlin
         throw new Error(result.message || "未完成判分");
       }
       const box = showGrade(result);
-      if (result.reply && showReplyInline) showExplanation(box, result.reply);
-      else if (result.reply && chat.contains(bubble)) renderRich(addMsg("agent", ""), result.reply);
       window.Ark.renderPlanReview(box, result.review);
       window.Ark.showRewards(result.rewards);
       loadProfile();
@@ -1522,7 +1555,7 @@ function renderQuiz(bubble, items, { turnId, result: savedResult, showReplyInlin
   bubble.appendChild(card);
   if (savedResult) {
     const box = showGrade(savedResult);
-    if (savedResult.reply) showExplanation(box, savedResult.reply);
+    window.Ark.renderPlanReview(box, savedResult.review);
   }
 }
 

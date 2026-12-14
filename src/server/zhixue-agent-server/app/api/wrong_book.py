@@ -47,6 +47,8 @@ def _question(exercise_id: str, user_id: str) -> dict | None:
 
 
 def _course_for(user_id: str, question: dict) -> str:
+	if question.get("courseName"):
+		return question["courseName"]
 	point_id = str(question.get("knowledgePointId") or "")
 	profile = _repository.get("profiles", user_id) if _repository else None
 	if isinstance(profile, dict):
@@ -91,7 +93,7 @@ def add_item(repository, user_id: str, question: dict, automatic: bool = False) 
 			f"正确答案是 {question['answerKey']}。请结合题干与选项重新核对概念。"
 			if str(question.get("answerKey") or "").strip()
 			else "答案与解析尚待核对，请结合原题确认完整题干与选项。"),
-		"correctCount": int(existing.get("correctCount", 0)),
+		"correctCount": 0 if automatic else int(existing.get("correctCount", 0)),
 		"wrongCount": int(existing.get("wrongCount", 0)) + (1 if automatic else 0),
 		"addedAutomatically": bool(existing.get("addedAutomatically", automatic)),
 		"addedAt": existing.get("addedAt") or datetime.now(timezone.utc).isoformat(),
@@ -253,6 +255,7 @@ def practice_wrong_book(exercise_id: str):
 			record["correctedAt"] = record["lastPracticedAt"]
 			staged.save("wrong_book", _key(user_id, exercise_id), record)
 	else:
+		record["correctCount"] = 0
 		record["wrongCount"] = int(record.get("wrongCount", 0)) + 1
 		record["lastPracticedAt"] = datetime.now(timezone.utc).isoformat()
 		record.pop("correctedAt", None)

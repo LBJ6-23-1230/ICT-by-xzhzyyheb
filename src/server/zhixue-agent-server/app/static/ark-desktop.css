@@ -345,3 +345,43 @@ button.primary:hover:not(:disabled) { background: #164643; }
 @media (max-width: 720px) {
   .photo-grid { grid-template-columns: minmax(0,1fr); }
 }
+
+/* Keep navigation and the primary action visible on long practice pages. */
+.screen-title h1 {margin-right:auto}
+.page-back {color:#175952;background:#edf6f3;border:1px solid #bedad3}
+.work-page .panel-header {background:linear-gradient(105deg,#e2f1ec,#f6faf8);color:#154943}
+.work-page .panel {border-radius:14px;box-shadow:0 5px 16px #123a3508}
+.work-page .src, #agentWorkspace .empty, .plan-content, .plan-panel label {color:#335851;font-size:.97rem}
+#agentWorkspace button, .plan-panel button {font-weight:650}
+#agentWorkspace .panel {border-top:3px solid #448179}
+#agentPlan .plan-controls {display:flex;align-items:end;flex-wrap:wrap;gap:16px}
+#agentPlan .fill-practice input {width:auto}
+#agentPlan .budget-meter {padding:16px;background:#185550;color:white;font-weight:700;border-radius:10px}
+#agentPlan .record-row {padding:14px 4px}
+#workNotice.coin-pop {inset:44% auto auto 50%;transform:translate(-50%,-50%);animation:reward-fade 2.55s both;pointer-events:none;z-index:100}
+@keyframes reward-fade {from{opacity:0;translate:0 8px} 12%,65%{opacity:1;translate:0} to{opacity:0;translate:0 -22px}}
+.point-group,.answer-review,.drill {background:#fff;border:1px solid #c9e1da;padding:18px;border-radius:12px;margin:12px 0;color:#183c39}
+.point-group .bar {justify-content:space-between;background:#edf6f3;padding:8px 14px}
+.drill {max-width:850px;margin:20px auto}
+.drill label {display:block;border:1px solid #c5dad6;margin:12px 0;padding:14px;border-radius:9px;cursor:pointer}
+.drill input {width:auto}
+.drill label:has(:checked),.drill [role=status]:not(:empty) {background:#e5f5ef;color:#143f39;padding:14px}
+.drill progress {accent-color:#18635a;width:100%}
+.answer-review {border-left:4px solid #48877a;line-height:1.65}
+.answer-review p {margin:6px 0}
+.table-scroll {overflow:auto;white-space:normal;margin:10px 0}
+.table-scroll table {border-collapse:collapse;width:100%;background:white}
+.table-scroll :is(th,td) {border:1px solid #b9d4cd;text-align:left;padding:9px 14px;min-width:6em}
+.table-scroll th {background:#deeee9;color:#154943}
+.table-scroll tr:nth-child(even){background:#f4f9f7}
+.chat-page.has-chat .conversation {width:min(100%,1160px);margin-top:6px}
+.has-chat #chat {overflow-y:auto;padding:6px 10px}
+.has-chat #chat .msg {margin-block:6px;padding:9px 14px;line-height:1.55}
+.has-chat .composer textarea {min-height:36px;height:42px}
+.has-chat .composer {padding:8px 12px}
+@media(min-width:960px){
+ .has-chat .chat-top {display:flex;align-items:flex-start;gap:10px}
+ .has-chat .overview {flex:1}
+ .has-chat .trace {margin:0}
+ .has-chat .overview>summary {padding:6px 12px;min-height:42px}
+}

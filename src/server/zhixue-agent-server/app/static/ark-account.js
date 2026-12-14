@@ -353,7 +353,7 @@
       sheet(box, avatar(user) + label("选择头像", '<input name="avatar" type="file" accept="image/jpeg,image/png,image/webp" required>'),
         "保存头像", async data => {
           if (!data.avatar.size || data.avatar.size > 8 * 1024 * 1024) throw new Error("请选择一张不超过 8 MB 的图片。");
-          const image = await imageToBase64(data.avatar, 384);
+          const image = await imageToBase64(data.avatar, 320, true);
           user = (await ark.http("/api/v1/auth/me", "PUT", { avatar: "data:image/jpeg;base64," + image })).user;
           box.querySelector(".account-avatar").outerHTML = avatar(user);
           return "头像已更新。";

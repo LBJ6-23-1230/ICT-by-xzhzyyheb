@@ -266,7 +266,7 @@ def _course_exercises_locked(set_id, owner, course, raw_point, difficulty, count
 	if len(exercises) < count and generate:
 		token = exercise_gen.avoid_questions.set(tuple(q['stem'] for q in prior + exercises if q.get('stem')))
 		try:
-			generated = _generate_and_store(course + '：' + point["knowledgePointName"], min(count - len(exercises), 6), excluded_ids,
+			generated = _generate_and_store(course + '：' + point["knowledgePointName"], min(count - len(exercises), 10), excluded_ids,
 				point_id=target, point_name=point["knowledgePointName"], course=course, fresh=fresh or bool(round_id))
 		finally:
 			exercise_gen.avoid_questions.reset(token)

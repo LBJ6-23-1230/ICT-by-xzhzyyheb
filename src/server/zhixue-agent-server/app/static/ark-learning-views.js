@@ -126,7 +126,7 @@
       $("modalBody").innerHTML = '<div class="bar panel-actions"><button type="button" id="downloadDoc">下载原文件</button></div>' +
         (document.status === "ready" ? '<form id="documentPointsForm"><label class="field-label">讲义知识点（逐行编辑）' +
           '<textarea name="points" rows="3">' + escapeHtml(points) + '</textarea></label>' +
-          '<button type="submit">确认知识点</button><div role="status" class="page-status"></div></form>' : '') +
+          '<button type="submit">确认知识点</button> <button type="button" id="extractTerms">用大模型提取知识点</button><div role="status" class="page-status"></div></form>' : '') +
         (document.chunksTruncated ? ark.notice("仅显示前 " + chunks.length + " 段正文。") : "") +
         (content || ark.notice(document.statusMessage || "当前资料暂无可读正文。"));
       $("downloadDoc").onclick = async () => {
@@ -136,11 +136,29 @@
       if ($("documentPointsForm")) {
         const form = $("documentPointsForm");
         let parsedAt = document.parsedAt;
+        const extract = $("extractTerms");
+        extract.onclick = async () => {
+          const message = form.querySelector("[role=status]");
+          const save = form.querySelector("[type=submit]");
+          extract.disabled = save.disabled = true;
+          message.textContent = "正在识别本份讲义中的知识点…";
+          try {
+            const base = bases.find(row => row.kbId === document.kbId);
+            const data = await ark.http("/api/v2/workbench/recommend-points", "POST", {
+              courseName: base?.courseName || document.courseName || $("lecturePageCourse").value || coursePicker.value,
+              documentId: id
+            });
+            const names = form.elements.points.value.split("\n").map(s => s.trim()).filter(Boolean);
+            form.elements.points.value = [...new Set([...names, ...data.points])].join("\n");
+            message.textContent = "已从讲义原文提取 " + data.points.length + " 项，已合并去重。请编辑后确认。";
+          } catch (err) { message.textContent = err.message; }
+          finally { extract.disabled = save.disabled = false; }
+        };
         form.onsubmit = async event => {
           event.preventDefault();
           const button = form.querySelector("button");
           const message = form.querySelector("[role=status]");
-          button.disabled = true;
+          extract.disabled = button.disabled = true;
           try {
             const data = await ark.http("/api/v1/documents/" + encodeURIComponent(id) + "/knowledge-points", "PUT", {
               knowledgePoints: form.elements.points.value.split("\n").map(value => value.trim()).filter(Boolean),
@@ -154,7 +172,7 @@
           } catch (error) {
             message.textContent = error.message;
           } finally {
-            button.disabled = false;
+            extract.disabled = button.disabled = false;
           }
         };
       }
@@ -356,6 +374,7 @@
   new ResizeObserver(drawRadar).observe($("radarWrap"));
 
   ark.readWrongbook = async () => {
+    $("wrongFilter").disabled = false;
     const output = $("wrongList");
     output.innerHTML = ark.notice("正在读取错题…");
     try {
@@ -368,19 +387,34 @@
     }
   };
 
+  let batches = [];
   function renderWrongbook() {
     const course = $("wrongFilter").value;
+    batches = [];
     const groups = wrongGroups.filter(group => !course || group.courseName === course);
-    $("wrongList").innerHTML = groups.map(group => '<section class="archive-group"><h3>' + escapeHtml(group.courseName) +
-      ' <span class="src">' + group.items.length + ' 道</span></h3>' + group.items.map(item =>
-        '<article class="archive-row"><div><strong>' + escapeHtml(item.stem) + '</strong><p class="src">' +
-        escapeHtml(item.knowledgePointName || item.knowledgeGroup || "待归类") + ' · 答错 ' + (item.wrongCount || 0) +
-        ' 次 · 复练答对 ' + (item.correctCount || 0) + ' / 3' + (item.correctedAt ? ' · 已订正' : '') +
-        '</p></div><div class="archive-actions">' +
-        '<button data-wrong-action="detail" data-wrong-id="' + escapeHtml(item.exerciseId) + '" type="button">详情</button>' +
-        (item.canAutoGrade ? '<button data-wrong-action="practice" data-wrong-id="' + escapeHtml(item.exerciseId) +
-          '" type="button">重练</button>' : '') + '</div></article>').join("") + '</section>').join("") ||
-      ark.notice("还没有错题。练习答错后可自动收录，也可以上传题图。");
+    function launch(items, label) {
+      const questions = items.filter(x => x.canAutoGrade);
+      if (!questions.length) return "";
+      const index = batches.push(questions) - 1;
+      return '<button type="button" data-batch="' + index + '">' + label + ' · ' + questions.length + ' 题</button>';
+    }
+    $("wrongList").innerHTML = groups.map(group => {
+      const points = new Map();
+      for (const item of group.items) {
+        const name = item.knowledgePointName || item.knowledgeGroup || "待归类";
+        if (!points.has(name)) points.set(name, []);
+        points.get(name).push(item);
+      }
+      return '<section class="archive-group"><div class="panel-header"><h3>' + escapeHtml(group.courseName) +
+        '</h3>' + launch(group.items, "整门刷题") + '</div>' +
+        [...points].map(([name, items]) => '<section class="point-group"><div class="bar"><strong>' + escapeHtml(name) +
+          '</strong>' + launch(items, "专项刷题") + '</div>' + items.map(item =>
+          '<article class="archive-row"><div>' + escapeHtml(item.stem) + '<p class="src">答错 ' + (item.wrongCount || 0) +
+          ' 次 · 连续答对 ' + (item.correctCount || 0) + ' / 3</p></div><div class="archive-actions">' +
+          '<button data-wrong-action="detail" data-wrong-id="' + escapeHtml(item.exerciseId) + '" type="button">详情 / 移出</button>' +
+          (item.canAutoGrade ? '<button data-wrong-action="practice" data-wrong-id="' + escapeHtml(item.exerciseId) +
+          '" type="button">重练</button>' : '<span>请核对原题</span>') + '</div></article>').join("") + '</section>').join("") + '</section>';
+    }).join("") || ark.notice("还没有错题。练习答错后可自动收录，也可以上传题图。");
   }
 
   function wrongDetails(item) {
@@ -425,36 +459,68 @@
     };
   }
 
-  function practiceWrong(item) {
-    const options = (item.options || []).map((option, index) => {
-      const label = typeof option === "string" ? option : option?.text || option?.label || "";
-      const letter = String(typeof option === "object" && option?.key || label.match(/^\s*([A-Z])[\s.、：:]/i)?.[1] ||
-        String.fromCharCode(65 + index)).toUpperCase();
-      return '<label class="field-label"><span><input style="width:auto" type="radio" name="answer" value="' +
-        escapeHtml(letter) + '" required> ' + escapeHtml(label) + '</span></label>';
-    }).join("");
-    ark.bindModal("错题重练", '<form><p>' + escapeHtml(item.stem) + '</p>' + options +
-      '<button class="primary" type="submit">核对答案</button><div role="status" class="page-status"></div></form>',
-      async data => {
-        const result = await ark.http("/api/v1/wrong-book/" + encodeURIComponent(item.exerciseId) + "/attempt", "POST", data);
-        const form = $("modalBody").querySelector("form");
-        if (form) {
-          const note = result.correct ? "回答正确" : "正确答案 " + result.correctAnswer;
-          form.querySelectorAll("input").forEach(input => { input.disabled = true; });
-          form.querySelector("button").hidden = true;
-          form.querySelector("[role=status]").textContent = [note, result.explanation,
-            ark.rewardText(result.rewards),
-            result.removed ? "已完成三次正确复练，本题已移出错题本。" : ""].filter(Boolean).join(" · ");
-        }
-        void ark.readWrongbook();
-        void loadProfile();
-      });
+  function drill(items) {
+    const host = $("wrongList");
+    const owner = window.workbenchToken();
+    let index = 0, correct = 0;
+    $("wrongFilter").disabled = true;
+    function leave() {
+      $("wrongFilter").disabled = false;
+      void ark.readWrongbook();
+    }
+    function draw() {
+      const item = items[index];
+      host.innerHTML = '<div class="bar"><button id="exitDrill">返回错题本</button><strong>' +
+        escapeHtml(items[0].courseName) + ' · 已答对 ' + correct + ' / ' + index + '</strong></div>';
+      $("exitDrill").onclick = leave;
+      if (!item) {
+        host.insertAdjacentHTML("beforeend", '<h2>本轮完成</h2><p>共练习 ' + index + ' 题，答对 ' + correct +
+          ' 题。连续答对三次的题目已自动移出。</p>');
+        return;
+      }
+      host.insertAdjacentHTML("beforeend", '<form class="drill"><progress value="' + index + '" max="' + items.length +
+        '"></progress><p>第 ' + (index+1) + ' / ' + items.length + ' 题 · ' + escapeHtml(item.knowledgePointName || "待归类") +
+        '</p><h3 tabindex="-1">' + escapeHtml(item.stem) + '</h3>' + item.options.map((opt,i) => {
+          const label = typeof opt === "string" ? opt : opt.text || opt.label || "";
+          const key = opt.key || label.match(/^\s*([A-Z])[.、：: ]/i)?.[1] || String.fromCharCode(65+i);
+          return '<label><input type="radio" name="answer" required value="' + escapeHtml(key) + '"> ' + escapeHtml(label) + '</label>';
+        }).join("") + '<p role="status"></p><button class="primary">核对答案</button></form>');
+      const form = host.querySelector("form");
+      form.querySelector("h3").focus();
+      const button = form.querySelector("button"), feedback = form.querySelector("p[role]");
+      form.onsubmit = async event => {
+        event.preventDefault();
+        if (button.disabled || owner !== window.workbenchToken()) return;
+        const answer = form.elements.answer.value;
+        button.disabled = true;
+        form.querySelectorAll("input").forEach(el => el.disabled = true);
+        try {
+          const result = await ark.http("/api/v1/wrong-book/" + encodeURIComponent(item.exerciseId) + "/attempt", "POST", {answer});
+          if (owner !== window.workbenchToken()) return;
+          void loadProfile();
+          if (!form.isConnected) return;
+          if (result.correct) correct++;
+          index++;
+          feedback.textContent = [result.correct ? "回答正确" : "回答错误", "我的选项 " + answer, "正确答案 " + result.correctAnswer,
+            result.explanation, result.removed ? "已连续答对三次，移出错题本" : "连续答对 " + result.correctCount + " 次"].filter(Boolean).join(" · ");
+          ark.showRewards(result.rewards);
+          button.type = "button";
+          button.textContent = index === items.length ? "查看成绩" : "下一题";
+          button.onclick = draw;
+        } catch (err) {
+          feedback.textContent = err.message;
+          form.querySelectorAll("input").forEach(el => el.disabled = false);
+        } finally { button.disabled = false; }
+      };
+    }
+    draw();
   }
   $("wrongFilter").onchange = renderWrongbook;
   $("wrongList").onclick = event => {
+    if (event.target.hasAttribute("data-batch")) return drill(batches[event.target.dataset.batch]);
     const button = event.target.closest("[data-wrong-id]");
     if (!button) return;
     const item = wrongGroups.flatMap(group => group.items).find(row => row.exerciseId === button.dataset.wrongId);
-    if (item) (button.dataset.wrongAction === "practice" ? practiceWrong : wrongDetails)(item);
+    if (item) (button.dataset.wrongAction === "practice" ? row => drill([row]) : wrongDetails)(item);
   };
 })();

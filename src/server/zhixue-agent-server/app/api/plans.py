@@ -245,7 +245,7 @@ def update_available_minutes():
 	minutes, version = data.get("availableMinutes"), data.get("expectedPlanVersion")
 	if isinstance(minutes, bool) or not isinstance(minutes, int) or not 0 <= minutes <= 1440:
 		return jsonify({"errorCode": "BAD_REQUEST", "message": "availableMinutes must be an integer from 0 to 1440"}), 400
-	if isinstance(version, bool) or not isinstance(version, int) or version < 1:
+	if isinstance(version, bool) or not isinstance(version, int) or version < (0 if data.get("includePractice") is True else 1):
 		return jsonify({"errorCode": "BAD_REQUEST", "message": "expectedPlanVersion must be a positive integer"}), 400
 	operation_id = hashlib.sha256(f"{owner}\0{key}".encode()).hexdigest()
 	course = data.get("targetCourse", "")
@@ -253,6 +253,9 @@ def update_available_minutes():
 		return jsonify({"errorCode": "BAD_REQUEST", "message": "请选择主攻课程"}), 400
 	course = course.strip()
 	facts = {"availableMinutes": minutes, "expectedPlanVersion": version, "targetCourse": course}
+	expand = data.get("includePractice") is True and bool(course)
+	if expand:
+		facts["includePractice"] = True
 	with PROFILE_LOCK, _repository.transaction():
 		previous = _repository.get("plan_adjustments", operation_id)
 		if previous:
@@ -260,6 +263,9 @@ def update_available_minutes():
 				return jsonify({"errorCode": "CONFLICT", "message": "idempotency key already used for different constraints"}), 409
 			return jsonify(previous["response"])
 		plan = next((p for p in _repository.list("plans") if plan_belongs_to(p, owner)), None)
+		if plan is None and expand and version == 0:
+			from app.services.plan_review import current_plan
+			plan = current_plan(_repository, owner)
 		if plan is None:
 			return jsonify({"errorCode": "NOT_FOUND", "message": "current plan not found"}), 404
 		if plan["version"] != version:
@@ -272,7 +278,17 @@ def update_available_minutes():
 		keep_review = dated and any(
 			t.get("source") == "assessment" and t.get("status") not in ("completed", "cancelled", "deleted")
 			and (not course or t.get("sourceCourse") == course) for t in existing_tasks)
-		if keep_review:
+		if expand:
+			from app.services import ict_context
+			from app.services.practice_budget import supplement
+			try:
+				plan_for_budget = supplement(_repository, owner, plan, course, minutes)
+			except ValueError as error:
+				return jsonify(errorCode="BAD_REQUEST", message=str(error)), 400
+			if not plan_for_budget["tasks"] and not plan_for_budget.get("unscheduledTasks"):
+				return jsonify(errorCode="BAD_REQUEST", message="请先在本课程添加知识点或任务"), 400
+			dated = True
+		elif keep_review:
 			plan_for_budget = dict(plan, targetCourse=course) if course else plan
 		elif course:
 			profile = _repository.get("profiles", owner) or {}
@@ -310,7 +326,7 @@ def update_available_minutes():
 			today = ict_context.today().isoformat()
 			# Pick up new confirmations and keep future dates intact, even
 			# if the original plan was created yesterday.
-			current = {d["date"]: d for d in plan["calendarDays"]}
+			current = {d["date"]: d for d in plan.get("calendarDays", [])}
 			days = {d["date"]: dict(current.get(d["date"], {}), **d)
 				for d in ict_context.confirmed_calendar(_repository, owner, plan)}
 			days.setdefault(today, dict(date=today, minutes=minutes))
@@ -325,8 +341,13 @@ def update_available_minutes():
 		updated = dict(result.output["plan"], userId=owner)
 		reason = f"本次专项计划可用{minutes}分钟，已安排{updated['budgetSummary']['scheduledMinutes']}分钟；暂未安排的任务保留待后续选择"
 		updated["reason"] = reason
-		history = create_plan_history(plan, updated, reason, []) if result.output["changed"] else {
-			"oldVersion": version, "newVersion": version, "changedTasks": [], "reason": reason, "evidenceIds": []}
+		if not version:
+			from app.tools.plan_tools import build_plan_diff
+			history = dict(build_plan_diff(plan, updated), reason=reason, evidenceIds=[],
+				timestamp=datetime.now(timezone.utc).isoformat())
+		else:
+			history = create_plan_history(plan, updated, reason, []) if result.output["changed"] else {
+				"oldVersion": version, "newVersion": version, "changedTasks": [], "reason": reason, "evidenceIds": []}
 		history.update({"planId": plan["planId"], "adjustmentReason": reason, "triggerEvidence": []})
 		event_id, trace_id = f"availability-{operation_id}", f"trace-availability-{operation_id}"
 		now = datetime.now(timezone.utc).isoformat()
